@@ -13,8 +13,6 @@ AUDIO STUDIO WEB SERVER & CONVERTER FOR ESP32-C3 SPEED FX HORN
 import sys
 import os
 import wave
-import struct
-import math
 import json
 import webbrowser
 import mimetypes
@@ -165,6 +163,11 @@ class AudioStudioHandler(BaseHTTPRequestHandler):
             self._send_json_response(200, {"success": True, "slots": slots_data})
             return
 
+        elif path == "/api/ports":
+            ports = build_sound_bank.detect_esp32_ports()
+            self._send_json_response(200, {"success": True, "ports": ports})
+            return
+
         else:
             self.send_error(404, "Endpoint not found")
 
@@ -207,11 +210,33 @@ class AudioStudioHandler(BaseHTTPRequestHandler):
 
         elif parsed.path == "/api/flash":
             try:
-                success = build_sound_bank.flash_to_esp32(OUTPUT_BIN)
+                import base64
+                content_length = int(self.headers.get("Content-Length", 0))
+                port = None
+                if content_length > 0:
+                    body = self.rfile.read(content_length)
+                    data = json.loads(body.decode("utf-8"))
+                    port = data.get("port") or None
+                    bin_b64 = data.get("bin_base64")
+                    if bin_b64:
+                        with open(OUTPUT_BIN, "wb") as bf:
+                            bf.write(base64.b64decode(bin_b64))
+
+                success, used_port, log_text = build_sound_bank.flash_to_esp32_with_log(OUTPUT_BIN, port=port)
                 if success:
-                    self._send_json_response(200, {"success": True, "message": "Nạp còi xe thành công!"})
+                    self._send_json_response(200, {
+                        "success": True,
+                        "port": used_port,
+                        "log": log_text,
+                        "message": f"Nạp còi xe thành công qua cổng {used_port or 'Auto'}!"
+                    })
                 else:
-                    self._send_json_response(500, {"success": False, "error": "Nạp còi xe thất bại. Vui lòng kiểm tra cáp cắm USB."})
+                    self._send_json_response(500, {
+                        "success": False,
+                        "port": used_port,
+                        "log": log_text,
+                        "error": "Không tìm thấy ESP32-C3 hoặc nạp thất bại. Kiểm tra cáp USB Type-C (cáp data) và thử lại."
+                    })
             except Exception as e:
                 self._send_json_response(500, {"success": False, "error": str(e)})
 
@@ -225,6 +250,8 @@ def start_gui_server(port=8765):
     for p in range(port, port + 20):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
                 s.bind(("127.0.0.1", p))
                 port = p
                 break

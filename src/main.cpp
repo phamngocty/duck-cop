@@ -1,171 +1,58 @@
 /**
  * ============================================================================
- * PHƯƠNG ÁN 1: CÒI XE SIÊU TỐC THUẦN TÚY 100% (STANDALONE SPEED FX)
- * Dựa trên 100% mã nguồn gốc BACKUP copy/main.cpp đã được kiểm chứng to rõ!
- * ============================================================================
- * - ĐẶC TÍNH:
- *   + 0% WiFi, 0% WebServer, 0% LwIP -> Không bao giờ bị sụt áp, không bị trễ boot!
- *   + Phát to rõ cực đại ngay microsecond đầu tiên khi vừa bật chìa khóa xe / xi nhan!
- *   + Hỗ trợ 4 Slot âm thanh mặc định trong PROGMEM + Tự động nạp Custom Sound Bank
- *     từ phân vùng Flash 0x1E0000 nếu khách hàng đã nạp gói âm thanh qua Tool.
+ * DUCK COP - COI XE ESP32-C3 SPEED FX (TU LAM DIEN TU)
+ * Ho tro 2 phien ban phan cung trong cung 1 repo bang build_flags:
  *
- *   Slot 0: Vịt Còi Xe Chuẩn (Duck 2)
- *   Slot 1: Vịt Kêu Đơn (Duck 1 - Quạc đanh giòn, cực to)
- *   Slot 2: Vịt Còi Đôi (Double Quack)
- *   Slot 3: Bò Rống (Cow Mooing)
+ * 1) ENABLE_WIFI == 0: [env:ban_1_no_wifi]
+ *    - Nguon 12V truc tiep (xi nhan / phanh), standalone 0% WiFi/LwIP
+ *    - Boot < 1ms, tu dong phat lap lai (nghi 1500ms giua cac lan)
+ *    - Nut BOOT (GPIO9) + nut phu (GPIO1): nhan nha 35ms..1500ms -> doi slot
+ *    - Luu slot vao RTC SRAM + NVS (coi_config/slot)
  *
- * - CÁCH ĐỔI TIẾNG TRÊN XE (Không cần tháo dàn áo, không cần mở điện thoại):
- *   + Nối dây từ chân GPIO1 (hoặc nút BOOT GPIO9) ra nút bấm phụ trên tay lái xe.
- *   + Khi bật chìa khóa xe: Nhấn nhả nhanh nút 1 cái (35ms - 1.5s) -> Còi chuyển
- *     ngay sang tiếng tiếp theo, kêu thử ngay tiếng mới và tự động lưu nhớ!
- *   + Tắt khóa xe rồi bật lại -> Còi kêu đúng tiếng bạn đã chọn!
+ * 2) ENABLE_WIFI == 1: [env:ban_2_smart_wifi]
+ *    - Nguon 12V sau khoa ACC, 3 chan trigger Active HIGH:
+ *        TRIG_1 (GPIO1 - Xi nhan)
+ *        TRIG_2 (GPIO2 - Phanh / Stop)
+ *        TRIG_3 (GPIO4 - So lui / Nut phu)
+ *    - Moi kenh luu rieng NVS: chX_slot, chX_mode (0 = 1 lan, 1 = lap khi HIGH)
+ *    - MAC DINH WiFi TAT khi bat khoa xe
+ *    - Nhan giu BOOT (GPIO9) >= 3000ms -> bat/tat WiFi SoftAP COI-XE-SMART
+ *    - Nhan nha BOOT 35ms..1500ms khi 1 kenh HIGH -> doi slot kenh do + phat thu
+ *
+ * Audio Engine dung chung: include/duck_config.h + include/duck_audio.h + src/duck_audio.cpp
  * ============================================================================
  */
 
 #include <Arduino.h>
-#include <esp_arduino_version.h>
-#include <Preferences.h>
-#include <esp_partition.h>
-#include <esp_spi_flash.h>
-#include "sound_bank.h"
 
-#define AUDIO_PIN          3     // Chân xuất PWM âm thanh (GPIO3 an toàn trên ESP32-C3)
-#define LED_PIN            8     // Đèn LED tích hợp (Active LOW)
-#define BOOT_PIN           9     // Nút BOOT trên bo mạch
-#define EXT_BUTTON_PIN     1     // Nút bấm phụ trên tay lái xe (Active LOW)
+#include "duck_audio.h"
+#include "duck_config.h"
 
-#define PWM_CHANNEL        0
-#define PWM_FREQ           156250    // 156.25 kHz (Tần số sóng mang ngoài dải nghe)
-#define PWM_RESOLUTION     8         // 8-bit tương ứng với dữ liệu PCM 0-255
-#define LOOP_PAUSE_MS      1500      // Khoảng nghỉ giữa mỗi lần kêu (1.5 giây)
-
-// Cấu trúc gói âm thanh Custom Sound Bank nạp vào Flash
-#define SOUND_BANK_MAGIC      0x4B435544  // 'D','U','C','K' in little-endian
-#define SOUND_BANK_MAX_SLOTS  20          // Hỗ trợ mở rộng tối đa lên đến 20 Slot âm thanh
-
-struct SoundSlotMeta {
-    uint32_t offset;       // Byte offset tính từ đầu phân vùng Flash
-    uint32_t length;       // Số mẫu PCM 8-bit
-    uint16_t sample_rate;  // Tần số mẫu (16000, 22050, 32000...)
-    uint16_t reserved;
-    char     name[32];     // Tên tiếng còi hiển thị
-};
-
-struct SoundBankHeader {
-    uint32_t magic;        // 0x4B435544
-    uint16_t version;      // Phiên bản = 1
-    uint16_t slot_count;   // Số lượng slot thực tế
-    SoundSlotMeta slots[SOUND_BANK_MAX_SLOTS];
-};
-
-struct ActiveSound {
-    const uint8_t* pcm_data;
-    size_t length;
-    uint32_t sample_rate;
-};
-
-// Mảng âm thanh hiện hành
-static ActiveSound active_sounds[SOUND_BANK_MAX_SLOTS];
-static uint8_t total_active_slots = 4; // Số slot thực tế đang dùng (Mặc định 4)
-
-// Lưu slot vào RTC Slow Memory để đọc tức thì 0 microsecond lúc khởi động
-RTC_DATA_ATTR uint8_t rtc_saved_slot = 0;
-RTC_DATA_ATTR bool    rtc_valid = false;
-
-static hw_timer_t *timer = NULL;
-static volatile size_t sample_idx = 0;
-static volatile bool is_playing = true;
-static volatile uint32_t pause_ticks = 0;
-
-static volatile const uint8_t* isr_pcm_data = sound_data;
-static volatile size_t isr_pcm_length = SOUND_DATA_LENGTH;
-static volatile uint32_t isr_sample_rate = SOUND_SAMPLE_RATE;
-static uint8_t current_slot = 0;
-
-// Trình phục vụ ngắt phần cứng: Tần số gọi = isr_sample_rate (Y hệt BACKUP copy)
-void IRAM_ATTR onSampleTimer() {
-    if (is_playing) {
-        if (sample_idx < isr_pcm_length) {
-            uint8_t sample = isr_pcm_data[sample_idx++];
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
-            ledcWrite(AUDIO_PIN, sample);
-#else
-            ledcWrite(PWM_CHANNEL, sample);
+#if ENABLE_WIFI
+#include <WiFi.h>
+#include <WebServer.h>
+#include <DNSServer.h>
 #endif
-            // Đèn LED sáng (LOW) khi đang phát âm thanh
-            gpio_set_level((gpio_num_t)LED_PIN, 0);
-        } else {
-            is_playing = false;
-            sample_idx = 0;
-            pause_ticks = (isr_sample_rate * LOOP_PAUSE_MS) / 1000;
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
-            ledcWrite(AUDIO_PIN, 128);
-#else
-            ledcWrite(PWM_CHANNEL, 128);
-#endif
-            // Đèn LED tắt (HIGH) khi nghỉ
-            gpio_set_level((gpio_num_t)LED_PIN, 1);
-        }
-    } else {
-        if (pause_ticks > 0) {
-            pause_ticks--;
-        } else {
-            is_playing = true;
-        }
-    }
-}
 
-// Cấu hình slot âm thanh
-static void applySlot(uint8_t slot) {
-    if (slot >= total_active_slots) slot = 0;
-    current_slot = slot;
-    rtc_saved_slot = slot;
-    rtc_valid = true;
+// ============================================================================
+// BAN 1: STANDALONE NO WIFI (ENABLE_WIFI == 0)
+// ============================================================================
+#if ENABLE_WIFI == 0
 
-    isr_pcm_data = active_sounds[slot].pcm_data;
-    isr_pcm_length = active_sounds[slot].length;
-    isr_sample_rate = active_sounds[slot].sample_rate;
-}
-
-// Chuyển sang tiếng tiếp theo khi nhấn nút trên tay lái
 static void switchNextSound() {
     uint8_t next = (current_slot + 1) % total_active_slots;
-    
-    // Tạm dừng timer
-    sample_idx = 0;
-    pause_ticks = 0;
-    is_playing = false;
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
-    ledcWrite(AUDIO_PIN, 128);
-#else
-    ledcWrite(PWM_CHANNEL, 128);
-#endif
-
     applySlot(next);
 
-    // Lưu vào NVS để nhớ vĩnh viễn khi rút hẳn ắc quy
     Preferences prefs;
     if (prefs.begin("coi_config", false)) {
         prefs.putUChar("slot", current_slot);
         prefs.end();
     }
 
-    // Cập nhật lại tần số ngắt timer
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
-    timerAlarm(timer, 1000000 / isr_sample_rate, true, 0);
-#else
-    timerAlarmDisable(timer);
-    timerAlarmWrite(timer, 1000000 / isr_sample_rate, true);
-    timerWrite(timer, 0);
-    timerAlarmEnable(timer);
-#endif
-
-    // Phát thử tiếng mới ngay lập tức
-    sample_idx = 0;
-    is_playing = true;
+    updateTimerRate(isr_sample_rate);
+    armPlayback(true);
 }
 
-// Quét nút bấm đổi bài trên tay lái xe
 static void checkButton() {
     static unsigned long press_start = 0;
     static bool is_pressed = false;
@@ -181,7 +68,6 @@ static void checkButton() {
         if (is_pressed) {
             unsigned long duration = millis() - press_start;
             is_pressed = false;
-            // Nhấn nhả nhanh (35ms - 1500ms) -> Đổi tiếng còi ngay!
             if (duration >= 35 && duration < 1500) {
                 switchNextSound();
             }
@@ -189,71 +75,19 @@ static void checkButton() {
     }
 }
 
-// Khởi tạo danh sách âm thanh (Ưu tiên Flash Custom Sound Bank -> Dự phòng PROGMEM)
-static void initSoundBank() {
-    total_active_slots = 4;
-    // 1. Nạp 4 âm thanh mặc định sẵn có trong mã nguồn PROGMEM
-    for (int i = 0; i < 4; i++) {
-        active_sounds[i].pcm_data = PRELOADED_SOUNDS[i].pcm_data;
-        active_sounds[i].length = PRELOADED_SOUNDS[i].length;
-        active_sounds[i].sample_rate = PRELOADED_SOUNDS[i].sample_rate;
-    }
-    for (int i = 4; i < SOUND_BANK_MAX_SLOTS; i++) {
-        active_sounds[i] = active_sounds[0];
-    }
-
-    // 2. Kiểm tra xem khách hàng có nạp gói âm thanh Custom qua Tool vào Flash 0x1E0000 không
-    const esp_partition_t *part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_SPIFFS, "littlefs");
-    if (part != nullptr) {
-        spi_flash_mmap_handle_t mmap_handle;
-        const void *mapped_data = nullptr;
-        // Ánh xạ phân vùng Flash trực tiếp vào vùng địa chỉ bộ nhớ (0 µs delay, 0 byte RAM)
-        if (esp_partition_mmap(part, 0, part->size, SPI_FLASH_MMAP_DATA, &mapped_data, &mmap_handle) == ESP_OK) {
-            const SoundBankHeader *bank = (const SoundBankHeader*)mapped_data;
-            if (bank->magic == SOUND_BANK_MAGIC && bank->version == 1) {
-                uint8_t count = bank->slot_count;
-                if (count > SOUND_BANK_MAX_SLOTS) count = SOUND_BANK_MAX_SLOTS;
-                if (count > 0) {
-                    total_active_slots = count;
-                    for (int i = 0; i < count; i++) {
-                        if (bank->slots[i].length > 0 && (bank->slots[i].offset + bank->slots[i].length) <= part->size) {
-                            active_sounds[i].pcm_data = ((const uint8_t*)mapped_data) + bank->slots[i].offset;
-                            active_sounds[i].length = bank->slots[i].length;
-                            active_sounds[i].sample_rate = bank->slots[i].sample_rate;
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 void setup() {
-    // 1. Khởi tạo chân nút bấm & LED ngay từ microsecond đầu (kéo Pullup chống nhiễu / chân lơ lửng)
     pinMode(BOOT_PIN, INPUT_PULLUP);
     pinMode(EXT_BUTTON_PIN, INPUT_PULLUP);
     pinMode(LED_PIN, OUTPUT);
-    digitalWrite(LED_PIN, LOW); // LOW = Bật sáng ngay microsecond đầu tiên của setup()
+    digitalWrite(LED_PIN, LOW);
 
-    // 2. Cấu hình LEDC PWM tần số cao (156.25 kHz, 8-bit) - Khóa DC 128 chống bụp ngay lập tức
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
-    ledcAttach(AUDIO_PIN, PWM_FREQ, PWM_RESOLUTION);
-    ledcWrite(AUDIO_PIN, 128);
-#else
-    ledcSetup(PWM_CHANNEL, PWM_FREQ, PWM_RESOLUTION);
-    ledcAttachPin(AUDIO_PIN, PWM_CHANNEL);
-    ledcWrite(PWM_CHANNEL, 128);
-#endif
-
-    // 3. Khởi tạo kho âm thanh
+    initAudioPwm();
     initSoundBank();
 
-    // 4. Nạp slot âm thanh: Ưu tiên đọc từ RTC SRAM (0 microsecond, không tốn thời gian đọc Flash)
     uint8_t slot_to_play = 0;
     if (rtc_valid && rtc_saved_slot < total_active_slots) {
         slot_to_play = rtc_saved_slot;
     } else {
-        // Cold boot lần đầu tiên: Đọc nhanh từ NVS
         Preferences prefs;
         if (prefs.begin("coi_config", true)) {
             slot_to_play = prefs.getUChar("slot", 0);
@@ -263,21 +97,394 @@ void setup() {
     }
     applySlot(slot_to_play);
 
-    // 5. Cấu hình Hardware Timer ngắt ở tần số isr_sample_rate (Y hệt BACKUP copy)
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
-    timer = timerBegin(1000000);
-    timerAttachInterrupt(timer, &onSampleTimer);
-    timerAlarm(timer, 1000000 / isr_sample_rate, true, 0);
-#else
-    timer = timerBegin(0, 80, true);
-    timerAttachInterrupt(timer, &onSampleTimer, true);
-    timerAlarmWrite(timer, 1000000 / isr_sample_rate, true);
-    timerAlarmEnable(timer);
-#endif
+    armPlayback(true);
+    initHardwareTimer(isr_sample_rate);
 }
 
 void loop() {
-    // Quét nút bấm đổi bài liên tục
     checkButton();
     delay(10);
 }
+
+#else // ENABLE_WIFI == 1
+
+// ============================================================================
+// BAN 2: SMART WIFI - NGUON SAU KHOA ACC, 3 DAY TRIGGER, SOFTAP COI-XE-SMART
+// ============================================================================
+#define TRIG_DEBOUNCE_MS   15
+#define BOOT_SHORT_MIN_MS  35
+#define BOOT_SHORT_MAX_MS  1500
+#define BOOT_LONG_MS       3000
+
+static const uint8_t TRIG_PINS[3] = {TRIG_1_PIN, TRIG_2_PIN, TRIG_3_PIN};
+static const char* CH_KEY_SLOT[3] = {"ch0_slot", "ch1_slot", "ch2_slot"};
+static const char* CH_KEY_MODE[3] = {"ch0_mode", "ch1_mode", "ch2_mode"};
+static const uint8_t DEFAULT_CH_SLOT[3] = {0, 1, 2};
+static const uint8_t DEFAULT_CH_MODE[3] = {0, 0, 1};
+
+static uint8_t ch_slot[3];
+static uint8_t ch_mode[3];
+
+static bool trig_state[3] = {false, false, false};
+static bool trig_raw[3] = {false, false, false};
+static unsigned long trig_raw_since[3] = {0, 0, 0};
+static int active_loop_ch = -1;
+
+static uint8_t clampSlot(int s) {
+    if (s < 0 || s >= total_active_slots) return 0;
+    return (uint8_t)s;
+}
+
+static void loadChannelConfig() {
+    for (int i = 0; i < 3; i++) {
+        ch_slot[i] = clampSlot(DEFAULT_CH_SLOT[i]);
+        ch_mode[i] = DEFAULT_CH_MODE[i];
+    }
+    Preferences prefs;
+    if (prefs.begin("coi_config", true)) {
+        for (int i = 0; i < 3; i++) {
+            uint8_t s = prefs.getUChar(CH_KEY_SLOT[i], ch_slot[i]);
+            ch_slot[i] = clampSlot(s);
+            uint8_t m = prefs.getUChar(CH_KEY_MODE[i], ch_mode[i]);
+            ch_mode[i] = (m != 0) ? 1 : 0;
+        }
+        prefs.end();
+    }
+}
+
+static void saveChannelConfig(int ch) {
+    Preferences prefs;
+    if (prefs.begin("coi_config", false)) {
+        prefs.putUChar(CH_KEY_SLOT[ch], ch_slot[ch]);
+        prefs.putUChar(CH_KEY_MODE[ch], ch_mode[ch]);
+        prefs.end();
+    }
+}
+
+static void initTriggers() {
+    for (int i = 0; i < 3; i++) {
+        pinMode(TRIG_PINS[i], INPUT);
+        bool r = (digitalRead(TRIG_PINS[i]) == HIGH);
+        trig_raw[i] = r;
+        trig_state[i] = r;
+        trig_raw_since[i] = millis();
+    }
+}
+
+static int activeHighChannel() {
+    for (int i = 0; i < 3; i++) {
+        if (trig_state[i]) return i;
+    }
+    return -1;
+}
+
+static void testPlaySlot(uint8_t slot) {
+    active_loop_ch = -1;
+    startPlayback(slot, false);
+}
+
+static void checkTriggers() {
+    unsigned long now = millis();
+    for (int i = 0; i < 3; i++) {
+        bool raw = (digitalRead(TRIG_PINS[i]) == HIGH);
+        if (raw != trig_raw[i]) {
+            trig_raw[i] = raw;
+            trig_raw_since[i] = now;
+        } else if (raw != trig_state[i] && (now - trig_raw_since[i]) >= TRIG_DEBOUNCE_MS) {
+            trig_state[i] = raw;
+            if (raw) {
+                uint8_t slot = clampSlot(ch_slot[i]);
+                if (ch_mode[i] == 1) {
+                    active_loop_ch = i;
+                    startPlayback(slot, true);
+                } else {
+                    active_loop_ch = -1;
+                    startPlayback(slot, false);
+                }
+            } else {
+                if (active_loop_ch == i) {
+                    active_loop_ch = -1;
+                    stopPlayback();
+                }
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------------------
+// WiFi SoftAP Portal (COI-XE-SMART @ 192.168.4.1)
+// ----------------------------------------------------------------------------
+static WebServer server(HTTP_PORT);
+static DNSServer dnsServer;
+static bool wifi_portal_active = false;
+static bool portal_routes_ready = false;
+
+static const char WEB_PORTAL_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Duck Cop - COI-XE-SMART</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:16px;font-family:system-ui,sans-serif;background:#08162b;color:#e6f1ff}
+h1{font-size:18px;margin:0 0 6px;color:#00f0aa}.sub{font-size:12px;color:#8ba3c7;margin-bottom:14px}
+.card{background:#0d2242;border:1px solid #173766;border-radius:12px;padding:14px;margin-bottom:12px}
+.card h2{font-size:14px;margin:0 0 10px}label{display:block;font-size:11px;color:#8ba3c7;margin:8px 0 4px}
+select{width:100%;padding:9px;border-radius:8px;border:1px solid #27538c;background:#08162b;color:#e6f1ff;font-size:13px}
+.row{display:flex;gap:8px;margin-top:12px}button{flex:1;padding:10px;border:0;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer}
+.save{background:#00f0aa;color:#08162b}.test{background:#2d7ff9;color:#fff}
+.msg{font-size:12px;color:#00f0aa;margin-top:8px;min-height:16px}.hint{font-size:11px;color:#8ba3c7;line-height:1.5}
+</style></head><body>
+<h1>Duck Cop &mdash; COI-XE-SMART</h1>
+<div class="sub">WiFi: <b>COI-XE-SMART</b> &middot; http://192.168.4.1 &middot; Giữ BOOT &ge; 3s để tắt/bật WiFi</div>
+<div id="app">Đang tải cấu hình...</div>
+<div class="hint">Nạp gói âm thanh mới (sound_bank.bin) qua Web Serial index.html hoặc esptool.exe tại địa chỉ 0x1E0000. WiFi mặc định TẮT khi bật chìa khóa.</div>
+<script>
+const CH_NAMES=['Dây 1 (GPIO1 - Xi nhan)','Dây 2 (GPIO2 - Phanh/Stop)','Dây 3 (GPIO4 - Số lùi/Nút phụ)'];
+let state=null;
+async function loadState(){
+  const r=await fetch('/api/status',{cache:'no-store'});state=await r.json();render();
+}
+function render(){
+  const app=document.getElementById('app');app.innerHTML='';
+  for(let ch=0;ch<3;ch++){
+    const c=state.channels[ch];
+    const card=document.createElement('div');card.className='card';
+    let opts='';
+    for(const s of state.slots){opts+=`<option value="${s.index}"${s.index===c.slot?' selected':''}>${s.index}: ${s.name}</option>`;}
+    card.innerHTML=`<h2>${CH_NAMES[ch]}${c.high?' <span style="color:#00f0aa">[HIGH]</span>':''}</h2>
+      <label>Âm thanh (Slot)</label><select id="slot${ch}">${opts}</select>
+      <label>Chế độ phát</label><select id="mode${ch}">
+        <option value="0"${c.mode===0?' selected':''}>0 - Phát 1 lần khi kích hoạt</option>
+        <option value="1"${c.mode===1?' selected':''}>1 - Lặp lại liên tục khi giữ điện</option>
+      </select>
+      <div class="row"><button class="save" onclick="saveCh(${ch})">Lưu vào NVS</button>
+      <button class="test" onclick="testCh(${ch})">Test nghe thử</button></div>
+      <div class="msg" id="msg${ch}"></div>`;
+    app.appendChild(card);
+  }
+}
+async function saveCh(ch){
+  const slot=document.getElementById('slot'+ch).value;
+  const mode=document.getElementById('mode'+ch).value;
+  const r=await fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:`ch=${ch}&slot=${slot}&mode=${mode}`});
+  const j=await r.json();
+  document.getElementById('msg'+ch).textContent=j.ok?'Đã lưu vào NVS!':'Lỗi lưu cấu hình';
+  if(j.ok) await loadState();
+}
+async function testCh(ch){
+  document.getElementById('msg'+ch).textContent='Đang phát thử...';
+  await fetch('/api/test',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:`ch=${ch}`});
+  document.getElementById('msg'+ch).textContent='Đã phát thử ra loa xe!';
+}
+loadState();
+</script></body></html>)HTML";
+
+static void appendJsonEscaped(String& out, const char* s) {
+    if (!s) return;
+    for (const char* p = s; *p; p++) {
+        char c = *p;
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += c;
+        } else if ((unsigned char)c >= 0x20) {
+            out += c;
+        }
+    }
+}
+
+static void handlePortalRoot() {
+    server.send_P(200, "text/html; charset=utf-8", WEB_PORTAL_HTML, sizeof(WEB_PORTAL_HTML) - 1);
+}
+
+static void handlePortalApiStatus() {
+    String json;
+    json.reserve(384 + total_active_slots * 56);
+    json += "{\"ap\":\"";
+    json += AP_SSID;
+    json += "\",\"slot_count\":";
+    json += String(total_active_slots);
+    json += ",\"slots\":[";
+    for (int i = 0; i < total_active_slots; i++) {
+        if (i) json += ',';
+        json += "{\"index\":";
+        json += String(i);
+        json += ",\"name\":\"";
+        appendJsonEscaped(json, slot_names[i]);
+        json += "\"}";
+    }
+    json += "],\"channels\":[";
+    for (int i = 0; i < 3; i++) {
+        if (i) json += ',';
+        json += "{\"slot\":";
+        json += String(ch_slot[i]);
+        json += ",\"mode\":";
+        json += String(ch_mode[i]);
+        json += ",\"high\":";
+        json += trig_state[i] ? "true" : "false";
+        json += '}';
+    }
+    json += "]}";
+    server.send(200, "application/json", json);
+}
+
+static void handlePortalApiSave() {
+    if (!server.hasArg("ch") || !server.hasArg("slot") || !server.hasArg("mode")) {
+        server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing_args\"}");
+        return;
+    }
+    int ch = server.arg("ch").toInt();
+    int slot = server.arg("slot").toInt();
+    int mode = server.arg("mode").toInt();
+    if (ch < 0 || ch > 2 || slot < 0 || slot >= total_active_slots || (mode != 0 && mode != 1)) {
+        server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid_args\"}");
+        return;
+    }
+    ch_slot[ch] = (uint8_t)slot;
+    ch_mode[ch] = (uint8_t)mode;
+    saveChannelConfig(ch);
+    server.send(200, "application/json", "{\"ok\":true}");
+}
+
+static void handlePortalApiTest() {
+    if (!server.hasArg("ch")) {
+        server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing_ch\"}");
+        return;
+    }
+    int ch = server.arg("ch").toInt();
+    if (ch < 0 || ch > 2) {
+        server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid_ch\"}");
+        return;
+    }
+    testPlaySlot(clampSlot(ch_slot[ch]));
+    server.send(200, "application/json", "{\"ok\":true}");
+}
+
+static void handleCaptiveRedirect() {
+    server.sendHeader("Location", "http://192.168.4.1/", true);
+    server.send(302, "text/plain", "");
+}
+
+static void handlePortalNotFound() {
+    if (server.uri().startsWith("/api/")) {
+        server.send(404, "application/json", "{\"ok\":false,\"error\":\"not_found\"}");
+        return;
+    }
+    String host = server.hostHeader();
+    if (host.length() > 0 && host.indexOf("192.168.4.1") < 0) {
+        handleCaptiveRedirect();
+    } else {
+        handlePortalRoot();
+    }
+}
+
+static void ensurePortalRoutes() {
+    if (portal_routes_ready) return;
+    portal_routes_ready = true;
+
+    server.on("/", HTTP_GET, handlePortalRoot);
+    server.on("/api/status", HTTP_GET, handlePortalApiStatus);
+    server.on("/api/save", HTTP_POST, handlePortalApiSave);
+    server.on("/api/test", HTTP_POST, handlePortalApiTest);
+
+    server.on("/generate_204", HTTP_GET, handleCaptiveRedirect);
+    server.on("/gen_204", HTTP_GET, handleCaptiveRedirect);
+    server.on("/hotspot-detect.html", HTTP_GET, handleCaptiveRedirect);
+    server.on("/canonical.html", HTTP_GET, handleCaptiveRedirect);
+    server.on("/ncsi.txt", HTTP_GET, handleCaptiveRedirect);
+    server.on("/connecttest.txt", HTTP_GET, handleCaptiveRedirect);
+    server.onNotFound(handlePortalNotFound);
+}
+
+static void startWiFiPortal() {
+    if (wifi_portal_active) return;
+    WiFi.persistent(false);
+    WiFi.disconnect(true, true);
+    WiFi.mode(WIFI_AP);
+
+    IPAddress apIP(192, 168, 4, 1);
+    IPAddress netMsk(255, 255, 255, 0);
+    WiFi.softAPConfig(apIP, apIP, netMsk);
+    WiFi.softAP(AP_SSID);
+
+    dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
+    dnsServer.start(DNS_PORT, "*", apIP);
+
+    ensurePortalRoutes();
+    server.begin();
+    wifi_portal_active = true;
+}
+
+static void stopWiFiPortal() {
+    if (!wifi_portal_active) return;
+    dnsServer.stop();
+    server.stop();
+    WiFi.softAPdisconnect(true);
+    WiFi.mode(WIFI_OFF);
+    wifi_portal_active = false;
+}
+
+static void toggleWiFiPortal() {
+    if (wifi_portal_active) {
+        stopWiFiPortal();
+    } else {
+        startWiFiPortal();
+    }
+}
+
+static void checkBootButton() {
+    static bool btn_was_down = false;
+    static unsigned long press_start = 0;
+    static bool long_fired = false;
+
+    bool down = (digitalRead(BOOT_PIN) == LOW);
+    unsigned long now = millis();
+
+    if (down) {
+        if (!btn_was_down) {
+            btn_was_down = true;
+            press_start = now;
+            long_fired = false;
+        } else if (!long_fired && (now - press_start) >= BOOT_LONG_MS) {
+            long_fired = true;
+            toggleWiFiPortal();
+        }
+    } else if (btn_was_down) {
+        unsigned long duration = now - press_start;
+        btn_was_down = false;
+        if (!long_fired && duration >= BOOT_SHORT_MIN_MS && duration < BOOT_SHORT_MAX_MS) {
+            int ch = activeHighChannel();
+            if (ch >= 0) {
+                ch_slot[ch] = (uint8_t)((ch_slot[ch] + 1) % total_active_slots);
+                saveChannelConfig(ch);
+                testPlaySlot(ch_slot[ch]);
+            }
+        }
+    }
+}
+
+void setup() {
+    pinMode(BOOT_PIN, INPUT_PULLUP);
+    pinMode(LED_PIN, OUTPUT);
+    digitalWrite(LED_PIN, HIGH);
+
+    initAudioPwm();
+    initSoundBank();
+    loadChannelConfig();
+    initTriggers();
+
+    isr_active = false;
+    is_playing = false;
+    pause_ticks = 0;
+    initHardwareTimer(SOUND_SAMPLE_RATE);
+}
+
+void loop() {
+    checkTriggers();
+    checkBootButton();
+    if (wifi_portal_active) {
+        dnsServer.processNextRequest();
+        server.handleClient();
+    }
+    delay(5);
+}
+
+#endif // ENABLE_WIFI

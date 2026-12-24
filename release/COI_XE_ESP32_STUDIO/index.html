@@ -2002,10 +2002,19 @@
         </div>
 
         <!-- Connection / Action Button -->
-        <div style="display: flex; gap: 12px; align-items: center;">
-          <button id="btnStartFlash" class="btn-action btn-flash" style="flex: 1; padding: 13px 20px; font-size: 14px; justify-content: center;" onclick="startWebSerialFlash()">
-            <span>🔌</span> Chọn Cổng COM & Nạp Ngay
-          </button>
+        <div style="display: flex; flex-direction: column; gap: 8px;">
+          <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-secondary); cursor: pointer;">
+            <input type="checkbox" id="flashFilterEspCheck" checked style="accent-color: var(--accent-neon); width: 15px; height: 15px;">
+            <span>Chỉ hiện cổng USB ESP32 (ẩn COM1 / Bluetooth khỏi danh sách)</span>
+          </label>
+          <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+            <button id="btnStartFlash" class="btn-action btn-flash" style="flex: 1; min-width: 210px; padding: 13px 20px; font-size: 14px; justify-content: center;" onclick="startWebSerialFlash()">
+              <span>🔌</span> Chọn Cổng COM & Nạp Ngay
+            </button>
+            <button id="btnLocalFlash" class="btn-action" style="display: none; padding: 13px 16px; font-size: 13px; justify-content: center; border-color: var(--accent-cyan); color: var(--accent-cyan);" onclick="startLocalEsptoolFlash()" title="Tự động dò đúng cổng ESP32-C3 và nạp bằng esptool.exe">
+              <span>🛠️</span> Tự Dò & Nạp (esptool)
+            </button>
+          </div>
         </div>
 
         <!-- Progress Bar -->
@@ -3600,12 +3609,38 @@
       }
     }
 
+    function isLocalStudioServer() {
+      return location.hostname === '127.0.0.1' || location.hostname === 'localhost';
+    }
+
+    async function refreshLocalPortsHint() {
+      if (!isLocalStudioServer()) return;
+      try {
+        const res = await fetch('/api/ports');
+        if (!res.ok) return;
+        const data = await res.json();
+        const ports = data.ports || [];
+        if (ports.length > 0) {
+          const listStr = ports.map(p => `${p.port} (${p.name})`).join(', ');
+          logFlash(`[+] Đã phát hiện cổng USB ESP32: ${listStr}`, 'success');
+        } else {
+          logFlash('[!] Chưa phát hiện cổng USB ESP32 nào (hãy kiểm tra cáp data hoặc giữ nút BOOT rồi cắm lại).', 'warn');
+        }
+      } catch (e) {}
+    }
+
     function openFlashModal() {
       const modal = document.getElementById('flashModal');
       modal.classList.add('open');
 
       const alertBox = document.getElementById('flashAlertBox');
       alertBox.style.display = 'none';
+
+      const btnLocal = document.getElementById('btnLocalFlash');
+      if (btnLocal) {
+        btnLocal.style.display = isLocalStudioServer() ? 'inline-flex' : 'none';
+      }
+      refreshLocalPortsHint();
 
       if (!('serial' in navigator)) {
         alertBox.className = 'flash-alert-box error';
@@ -3712,7 +3747,16 @@
         const esptool = await loadEsptool();
 
         logFlash('[*] Vui lòng chọn cổng COM của còi xe trong hộp thoại trình duyệt...', 'warn');
-        port = await navigator.serial.requestPort();
+        const filterEspOnly = document.getElementById('flashFilterEspCheck')?.checked ?? true;
+        const ESP_SERIAL_FILTERS = [
+          { usbVendorId: 0x303A }, // Espressif native USB (ESP32-C3 / S2 / S3 / C6)
+          { usbVendorId: 0x1A86 }, // WCH CH340 / CH341 / CH343 / CH9102
+          { usbVendorId: 0x10C4 }, // Silicon Labs CP210x
+          { usbVendorId: 0x0403 }, // FTDI FT232
+        ];
+        port = filterEspOnly
+          ? await navigator.serial.requestPort({ filters: ESP_SERIAL_FILTERS })
+          : await navigator.serial.requestPort();
 
         const baudrate = parseInt(document.getElementById('flashBaudSelect').value) || 460800;
         logFlash(`[*] Đã chọn cổng COM! Đang kết nối ở tốc độ ${baudrate} baud...`, 'info');
@@ -3801,7 +3845,15 @@
         updateFlashUI('error');
 
         if (err.name === 'NotFoundError' || err.message.includes('No port selected')) {
-          logFlash('[-] Người dùng đã hủy chọn cổng COM.', 'warn');
+          logFlash('[-] Không chọn cổng COM nào (hoặc chưa thấy thiết bị USB ESP32-C3).', 'warn');
+          alertBox.className = 'flash-alert-box error';
+          alertBox.style.display = 'block';
+          alertBox.innerHTML = `
+            <strong>⚠️ Chưa chọn được cổng COM của ESP32-C3!</strong><br>
+            1. Kiểm tra lại cáp USB Type-C (nhiều dây sạc chỉ có 2 lõi nguồn, không có dây Data).<br>
+            2. Nếu hộp thoại trống, hãy thử giữ nút <strong>BOOT</strong> trên mạch còi rồi cắm lại cáp USB.<br>
+            3. Hoặc bỏ tick <em>"Chỉ hiện cổng USB ESP32"</em> phía trên để xem toàn bộ cổng COM, hoặc bấm <strong>🛠️ Tự Dò & Nạp (esptool)</strong> nếu đang chạy qua <code>nap_tieng_coi.bat</code>.
+          `;
         } else {
           logFlash(`[-] Lỗi trong quá trình nạp: ${err.message}`, 'error');
           alertBox.className = 'flash-alert-box error';
@@ -3809,16 +3861,68 @@
           alertBox.innerHTML = `
             <strong>[-] Nạp thất bại: ${err.message}</strong><br>
             <em>Gợi ý khắc phục:</em><br>
-            1. Đảm bảo cáp USB Type-C cắm chắc chắn và có hỗ trợ truyền dữ liệu (data).<br>
-            2. Nếu cổng COM đang bị phần mềm khác (Serial Monitor, v.v.) chiếm dụng, hãy tắt chúng trước.<br>
-            3. Nhấn giữ nút BOOT trên mạch còi rồi cắm cáp lại để thử lại.<br>
-            4. Hoặc bạn có thể xuất file <code>sound_bank.bin</code> và nạp bằng file .bat truyền thống.
+            1. Nếu báo sai chip (ví dụ nhận nhầm ESP32-S3), hãy chọn cổng <code>USB Serial Device</code> khác trong danh sách.<br>
+            2. Đảm bảo cáp USB Type-C cắm chắc chắn và có hỗ trợ truyền dữ liệu (data).<br>
+            3. Nếu cổng COM đang bị phần mềm khác (Serial Monitor, v.v.) chiếm dụng, hãy tắt chúng trước.<br>
+            4. Nhấn giữ nút BOOT trên mạch còi rồi cắm cáp lại để thử lại.
           `;
         }
 
         if (transport) {
           try { await transport.disconnect(); } catch(e){}
         }
+      } finally {
+        isFlashing = false;
+      }
+    }
+
+    async function startLocalEsptoolFlash() {
+      if (isFlashing) return;
+      const alertBox = document.getElementById('flashAlertBox');
+      alertBox.style.display = 'none';
+
+      try {
+        isFlashing = true;
+        updateFlashUI('flashing', 15, 'Đang đóng gói & tự dò cổng ESP32-C3...');
+        logFlash('--------------------------------------------------', 'muted');
+        logFlash('[*] Đang gửi dữ liệu âm thanh tới máy chủ local để tự dò ESP32-C3...', 'info');
+
+        const buffer = generateSoundBankBuffer();
+        let binStr = '';
+        for (let i = 0; i < buffer.length; i++) {
+          binStr += String.fromCharCode(buffer[i]);
+        }
+        const binBase64 = btoa(binStr);
+
+        updateFlashUI('flashing', 45, 'Đang gọi esptool.exe nạp vào 0x1E0000...');
+        const res = await fetch('/api/flash', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bin_base64: binBase64 })
+        });
+        const data = await res.json();
+        if (data.log) {
+          data.log.split('\n').forEach(line => {
+            if (line.trim()) logFlash(line.trim(), data.success ? 'muted' : 'warn');
+          });
+        }
+
+        if (res.ok && data.success) {
+          updateFlashUI('success', 100);
+          logFlash(`🎉 ${data.message}`, 'success');
+          showToast(`🎉 ${data.message}`, 6000);
+          alertBox.className = 'flash-alert-box success';
+          alertBox.style.display = 'block';
+          alertBox.innerHTML = `<strong>🎉 ${data.message}</strong><br>Bạn có thể rút cáp và thử còi xe ngay!`;
+        } else {
+          throw new Error(data.error || 'Nạp thất bại');
+        }
+      } catch (err) {
+        updateFlashUI('error');
+        logFlash(`[-] Lỗi nạp tự động: ${err.message}`, 'error');
+        alertBox.className = 'flash-alert-box error';
+        alertBox.style.display = 'block';
+        alertBox.innerHTML = `<strong>[-] ${err.message}</strong><br>Hãy kiểm tra cáp USB Type-C hoặc giữ nút BOOT khi cắm cáp rồi bấm thử lại.`;
       } finally {
         isFlashing = false;
       }

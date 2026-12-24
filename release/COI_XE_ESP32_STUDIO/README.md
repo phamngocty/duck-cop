@@ -8,7 +8,19 @@
 [![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
 
 > **Kênh sáng tạo & Bản quyền:** [TỰ LÀM ĐIỆN TỬ](https://www.youtube.com/) (Tác giả: **Tỷ**)  
-> **Phiên bản:** v2.0.0 (Fast Boot < 1ms, Zero-Delay, 100% Full Volume, Web Serial 1-Click, LittleFS Partition 0x1E0000)
+> **Phiên bản:** v2.0.0 (2 bản firmware: `ban_1_no_wifi` & `ban_2_smart_wifi`, Fast Boot < 1ms, 100% Full Volume, Web Serial 1-Click, LittleFS Partition 0x1E0000)
+
+---
+
+## 🚀 0. HAI PHIÊN BẢN FIRMWARE & CÁCH BIÊN DỊCH
+
+| Môi trường (`platformio.ini`) | `ENABLE_WIFI` | Mục đích & phần cứng | Chân GPIO chính |
+| :--- | :---: | :--- | :--- |
+| **`ban_1_no_wifi`** | `0` | Cấp nguồn 12V trực tiếp theo nhịp xi nhan/phanh; 0% WiFi/LwIP; tự động phát lặp lại (nghỉ 1500ms) | `GPIO3` Audio PWM, `GPIO8` LED, `GPIO9` BOOT, `GPIO1` nút phụ tay lái (Active LOW) |
+| **`ban_2_smart_wifi`** | `1` | Nguồn sau khóa ACC; 3 kênh trigger Active HIGH; WiFi SoftAP `COI-XE-SMART` mặc định TẮT | `GPIO3` Audio PWM, `GPIO8` LED, `GPIO9` BOOT, `GPIO1` Xi nhan, `GPIO2` Phanh/Stop, `GPIO4` Số lùi/Nút phụ |
+
+- **`ban_2_smart_wifi`:** Giữ nút `BOOT >= 3000ms` để bật/tắt WiFi SoftAP `COI-XE-SMART` (`192.168.4.1`, Captive Portal). Nhấn nhả `BOOT 35ms–1500ms` khi có kênh HIGH → đổi slot riêng kênh đó và phát thử.
+- **Biên dịch:** `& "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run` (chạy cả 2 môi trường).
 
 ---
 

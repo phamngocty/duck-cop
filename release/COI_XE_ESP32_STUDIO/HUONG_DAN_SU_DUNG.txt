@@ -62,15 +62,19 @@ CÁCH 1: NẠP TRỰC TUYẾN 1-CLICK QUA WEB (TIỆN LỢI NHẤT - KHÔNG CÀI
 CÁCH 2: NẠP OFFLINE TRÊN MÁY TÍNH WINDOWS (KHI KHÔNG CÓ MẠNG INTERNET):
 1. Cắm cáp USB Type-C từ còi xe vào máy tính.
 2. Nhấp đúp chuột vào file: nap_tieng_coi.bat
-   -> Máy tính sẽ tự động mở máy chủ local tại http://localhost:8765 trên trình duyệt.
-3. Tùy chỉnh âm thanh và bấm [⚡ Nạp Còi Xe (Web Serial)] để nạp trực tiếp.
+   -> Máy tính sẽ tự động mở máy chủ local (cổng tự chọn) trên trình duyệt.
+3. Tùy chỉnh âm thanh và bấm [⚡ Nạp Còi Xe (Web Serial)] hoặc [Tự Dò & Nạp (esptool)].
 
 CÁCH 3: ĐỔI TIẾNG TRỰC TIẾP TRÊN XE MÁY (KHÔNG CẦN MÁY TÍNH/ĐIỆN THOẠI):
-1. Bật chìa khóa xe máy (cấp điện liên tục cho mạch còi).
-2. Nhấn nhả nhanh nút bấm phụ trên ghi-đông xe (thời gian nhấn từ 35ms đến 1.5 giây).
-3. Còi sẽ nhảy ngay sang tiếng tiếp theo xoay vòng:
-     Slot 0 -> Slot 1 -> Slot 2 -> Slot 3 -> Slot 4 -> Slot 5 -> quay lại Slot 0
-4. Còi sẽ phát thử ngay tiếng mới tại chỗ và tự động lưu nhớ vĩnh viễn!
+- Bản 1 (ban_1_no_wifi - nguồn trực tiếp theo nhịp xi nhan/phanh):
+  1. Bật chìa khóa xe máy (cấp điện liên tục cho mạch còi).
+  2. Nhấn nhả nhanh nút bấm phụ trên ghi-đông xe (35ms đến 1.5 giây).
+  3. Còi nhảy xoay vòng Slot 0 -> Slot 1 -> ... -> Slot cuối -> Slot 0 và tự lưu nhớ.
+- Bản 2 (ban_2_smart_wifi - nguồn sau khóa ACC, 3 kênh trigger GPIO1/2/4):
+  1. Khi có 1 kênh tín hiệu HIGH (xi nhan / phanh / số lùi), nhấn nhả nhanh nút BOOT
+     (35ms - 1.5s) để đổi slot riêng cho kênh đó (tự lưu NVS + phát thử).
+  2. Nhấn giữ nút BOOT >= 3 giây để bật/tắt WiFi SoftAP "COI-XE-SMART",
+     truy cập http://192.168.4.1 để chọn Slot/Chế độ phát (1 lần / lặp liên tục) và Test.
 
 V. SƠ ĐỒ ĐẤU DÂY LÊN XE MÁY:
 --------------------------------------------------------------------------------

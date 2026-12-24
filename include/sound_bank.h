@@ -10,7 +10,7 @@
 #include <pgmspace.h>
 #include "sound_data.h"
 
-#define SOUND_BANK_COUNT 6
+#define SOUND_BANK_COUNT 5
 
 struct PreloadedSound {
     const char* name;

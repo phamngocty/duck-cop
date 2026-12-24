@@ -8,12 +8,27 @@
 > 🌐 **Phòng thu Web Studio nạp còi trực tuyến (Web Serial):** [https://phamngocty.github.io/duck-cop/](https://phamngocty.github.io/duck-cop/)  
 > 📖 **Tài liệu kỹ thuật & sơ đồ đấu nối chi tiết:** [https://phamngocty.github.io/duck-cop/huong-dan.html](https://phamngocty.github.io/duck-cop/huong-dan.html)  
 > 👤 **Tác giả / Kênh DIY:** [TỰ LÀM ĐIỆN TỬ](https://www.youtube.com/) (Phạm Ngọc Tỷ)  
-> 🏷️ **Phiên bản:** v2.0.0 (Fast Boot < 1ms, Zero-Delay, 100% Full Volume, Web Serial 1-Click, LittleFS Partition)
-> ⚡ **Vi điều khiển:** ESP32-C3 Super Mini (RISC-V 32-bit 160MHz, Flash 4MB, 320KB SRAM)
-> 🔊 **Mạch công suất:** PAM8403 (Amply Stereo Class-D 2x3W) hoặc PAM8610 (15W)
-> 🏍️ **Đối tượng áp dụng:** Xe máy, ô tô (Hệ thống điện 12V DC theo nhịp xi nhan hoặc còi phanh)
+> 🏷️ **Phiên bản:** v2.0.0 (2 bản firmware: `ban_1_no_wifi` & `ban_2_smart_wifi`, Fast Boot < 1ms, 100% Full Volume, Web Serial 1-Click, LittleFS Partition)  
+> ⚡ **Vi điều khiển:** ESP32-C3 Super Mini (RISC-V 32-bit 160MHz, Flash 4MB, 320KB SRAM)  
+> 🔊 **Mạch công suất:** PAM8403 (Amply Stereo Class-D 2x3W) hoặc PAM8610 (15W)  
+> 🏍️ **Đối tượng áp dụng:** Xe máy, ô tô (Hệ thống điện 12V DC)
 
 ---
+
+## 0. HAI PHIÊN BẢN FIRMWARE TRONG CÙNG REPO (`platformio.ini`)
+
+| Môi trường | `ENABLE_WIFI` | Mục đích & phần cứng | Chân GPIO chính |
+| :--- | :---: | :--- | :--- |
+| **`ban_1_no_wifi`** | `0` | Cấp nguồn 12V trực tiếp theo nhịp xi nhan/phanh; 0% WiFi/LwIP; tự động phát lặp lại, nghỉ 1500ms | `GPIO3` Audio PWM, `GPIO8` LED, `GPIO9` BOOT, `GPIO1` nút phụ tay lái (Active LOW) |
+| **`ban_2_smart_wifi`** | `1` | Nguồn sau khóa ACC; 3 kênh trigger Active HIGH; WiFi SoftAP `COI-XE-SMART` mặc định TẮT | `GPIO3` Audio PWM, `GPIO8` LED, `GPIO9` BOOT, `GPIO1` Xi nhan, `GPIO2` Phanh/Stop, `GPIO4` Số lùi/Nút phụ |
+
+- **`ban_1_no_wifi`:** Nhấn nhả nhanh `BOOT` hoặc nút phụ (`35ms – 1500ms`) → chuyển tiếng kế tiếp, lưu RTC SRAM + NVS (`coi_config/slot`).
+- **`ban_2_smart_wifi`:** Mỗi kênh lưu riêng NVS (`chX_slot`, `chX_mode`: `0` = phát 1 lần, `1` = lặp khi giữ HIGH). Nhấn giữ `BOOT >= 3000ms` → bật/tắt WiFi SoftAP `COI-XE-SMART` (`192.168.4.1`, Captive Portal, web cấu hình chọn slot/chế độ + nghe thử). Nhấn nhả `BOOT 35ms–1500ms` khi có 1 kênh HIGH → đổi slot riêng kênh đó và phát thử.
+
+### Lệnh biên dịch cả 2 bản:
+```powershell
+& "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run
+```
 
 ## 1. TỔNG QUAN KIẾN TRÚC & ĐỘT PHÁ CÔNG NGHỆ
 

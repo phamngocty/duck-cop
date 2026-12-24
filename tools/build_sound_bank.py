@@ -16,7 +16,6 @@ import sys
 import glob
 import wave
 import struct
-import math
 import argparse
 import subprocess
 
@@ -219,43 +218,128 @@ def find_esptool():
 
     return None
 
-def flash_to_esp32(bin_path=OUTPUT_BIN, port=None):
-    """Nạp file binary vào phân vùng Flash 0x1E0000 của ESP32-C3"""
+def detect_esp32_ports():
+    """Tự động tìm các cổng COM USB phù hợp cho ESP32-C3 (loại bỏ COM1 và Bluetooth)."""
+    ports = []
+
+    # 1. Thử dùng pyserial nếu có sẵn
+    try:
+        import serial.tools.list_ports
+        esp_vids = {0x303A: 0, 0x1A86: 1, 0x10C4: 2, 0x0403: 3}
+        candidates = []
+        for p in serial.tools.list_ports.comports():
+            hwid = (p.hwid or "").upper()
+            if "BTHENUM" in hwid or "ACPI\\PNP" in hwid:
+                continue
+            if p.vid in esp_vids:
+                candidates.append((esp_vids[p.vid], p.device, p.description or "USB Serial", hex(p.vid)))
+        candidates.sort(key=lambda x: x[0])
+        for _, dev, desc, vid in candidates:
+            ports.append({"port": dev, "name": desc, "vid": vid})
+        if ports:
+            return ports
+    except Exception:
+        pass
+
+    # 2. Fallback trên Windows dùng PowerShell CIM/WMI (không cần cài thêm thư viện)
+    if sys.platform.startswith("win"):
+        try:
+            import json
+            ps_cmd = (
+                "Get-CimInstance Win32_PnPEntity | "
+                "Where-Object { $_.Name -match '\\(COM\\d+\\)' -and $_.DeviceID -match '^USB\\\\VID_(303A|1A86|10C4|0403)' } | "
+                "Select-Object Name, DeviceID | ConvertTo-Json -Compress"
+            )
+            res = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", ps_cmd],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5
+            )
+            raw = (res.stdout or "").strip()
+            if raw:
+                import re
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    data = [data]
+                priority = {"303A": 0, "1A86": 1, "10C4": 2, "0403": 3}
+                candidates = []
+                for item in data:
+                    name = item.get("Name", "")
+                    dev_id = item.get("DeviceID", "").upper()
+                    m_com = re.search(r"\((COM\d+)\)", name, re.I)
+                    m_vid = re.search(r"VID_([0-9A-F]{4})", dev_id, re.I)
+                    if m_com and m_vid:
+                        vid = m_vid.group(1).upper()
+                        candidates.append((priority.get(vid, 9), m_com.group(1).upper(), name, f"0x{vid}"))
+                candidates.sort(key=lambda x: x[0])
+                for _, dev, desc, vid in candidates:
+                    ports.append({"port": dev, "name": desc, "vid": vid})
+        except Exception:
+            pass
+
+    return ports
+
+
+def flash_to_esp32_with_log(bin_path=OUTPUT_BIN, port=None):
+    """Nạp file binary vào phân vùng Flash 0x1E0000 của ESP32-C3 và trả về (ok, used_port, log_text)."""
+    logs = []
     if not os.path.exists(bin_path):
-        print(f"[-] Không tìm thấy file {bin_path}! Đang tạo lại...")
+        logs.append(f"[-] Không tìm thấy file {bin_path}! Đang tạo lại...")
         build_sound_bank_binary(bin_path)
 
     esptool = find_esptool()
     if not esptool:
-        print("\n[!] Không tìm thấy công cụ esptool trên máy!")
-        print("    Vui lòng cài đặt bằng lệnh: pip install esptool")
-        print("    Hoặc mở file Audio_Studio.html trên trình duyệt Chrome để nạp qua Web Serial.")
-        return False
+        msg = "Không tìm thấy công cụ esptool trên máy!"
+        logs.append(f"[!] {msg}")
+        return False, None, "\n".join(logs)
 
-    cmd = [esptool, "--chip", "esp32c3"]
-    if port:
-        cmd.extend(["--port", port])
-    cmd.extend(["--baud", "460800", "write_flash", FLASH_OFFSET, bin_path])
+    candidate_ports = [port] if port else [p["port"] for p in detect_esp32_ports()]
+    if not candidate_ports:
+        candidate_ports = [None]
 
-    print("\n" + "=" * 65)
-    print(f"[*] DANG NAP GOI AM THANH VAO COI XE QUA CONG USB...")
-    print(f"   Lenh thuc thi: {' '.join(cmd)}")
-    print("=" * 65)
+    for target_port in candidate_ports:
+        cmd = [esptool, "--chip", "esp32c3"]
+        if target_port:
+            cmd.extend(["--port", target_port])
+        cmd.extend(["--baud", "460800", "write_flash", FLASH_OFFSET, bin_path])
 
-    try:
-        res = subprocess.run(cmd)
-        if res.returncode == 0:
-            print("\n" + "=" * 65)
-            print("[SUCCESS] NAP AM THANH THANH CONG VAO COI XE!")
-            print("   Ban co the rut cap USB, bat khoa xe va trai nghiem ngay tieng coi moi!")
-            print("=" * 65)
-            return True
-        else:
-            print(f"\n[-] Quá trình nạp thất bại với mã lỗi: {res.returncode}")
-            return False
-    except Exception as e:
-        print(f"[-] Lỗi khi gọi esptool: {e}")
-        return False
+        header_msg = f"[*] Đang thử nạp vào cổng {target_port or 'Tự động'}..."
+        print("\n" + "=" * 65)
+        print(header_msg)
+        print(f"   Lenh thuc thi: {' '.join(cmd)}")
+        print("=" * 65)
+        logs.append(header_msg)
+
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+            if res.stdout:
+                print(res.stdout)
+                logs.append(res.stdout.strip())
+            if res.stderr:
+                print(res.stderr)
+                logs.append(res.stderr.strip())
+
+            if res.returncode == 0:
+                ok_msg = f"[SUCCESS] NẠP ÂM THANH THÀNH CÔNG VÀO ESP32-C3 ({target_port or 'Auto'})!"
+                print("\n" + "=" * 65)
+                print(ok_msg)
+                print("   Ban co the rut cap USB, bat khoa xe va trai nghiem ngay tieng coi moi!")
+                print("=" * 65)
+                logs.append(ok_msg)
+                return True, target_port, "\n".join(logs)
+            else:
+                logs.append(f"[-] Cổng {target_port or 'Auto'} không phải ESP32-C3 hoặc nạp thất bại (code {res.returncode}).")
+        except Exception as e:
+            err_msg = f"[-] Lỗi khi gọi esptool trên {target_port or 'Auto'}: {e}"
+            print(err_msg)
+            logs.append(err_msg)
+
+    return False, None, "\n".join(logs)
+
+
+def flash_to_esp32(bin_path=OUTPUT_BIN, port=None):
+    """Nạp file binary vào phân vùng Flash 0x1E0000 của ESP32-C3"""
+    ok, _, _ = flash_to_esp32_with_log(bin_path=bin_path, port=port)
+    return ok
 
 def main():
     parser = argparse.ArgumentParser(description="ESP32-C3 Sound Bank Builder & Flasher")
