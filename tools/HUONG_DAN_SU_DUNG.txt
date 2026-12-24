@@ -63,7 +63,7 @@ CÁCH 2: NẠP OFFLINE TRÊN MÁY TÍNH WINDOWS (KHI KHÔNG CÓ MẠNG INTERNET)
 1. Cắm cáp USB Type-C từ còi xe vào máy tính.
 2. Nhấp đúp chuột vào file: nap_tieng_coi.bat
    -> Máy tính sẽ tự động mở máy chủ local (cổng tự chọn) trên trình duyệt.
-3. Tùy chỉnh âm thanh và bấm [⚡ Nạp Còi Xe (Web Serial)] hoặc [Tự Dò & Nạp (esptool)].
+3. Tùy chỉnh âm thanh và bấm [⚡ Nạp Còi Xe (Web Serial)] hoặc [🛠️ Tự Dò & Nạp (esptool)].
 
 CÁCH 3: ĐỔI TIẾNG TRỰC TIẾP TRÊN XE MÁY (KHÔNG CẦN MÁY TÍNH/ĐIỆN THOẠI):
 - Bản 1 (ban_1_no_wifi - nguồn trực tiếp theo nhịp xi nhan/phanh):

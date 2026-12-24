@@ -199,30 +199,40 @@ Mạch tích hợp sẵn 5 âm thanh kinh điển trong bộ nhớ Flash PROGMEM
 ```text
 duck cop/
 ├── include/
-│   ├── audio_player.h      # Trình phát âm thanh thời gian thực (Zero-delay, Full RAW Volume)
-│   ├── sound_bank.h        # 5 âm thanh tích hợp sẵn trong Flash PROGMEM
-│   ├── sound_data.h        # File âm thanh mặc định duck2.wav (32kHz)
-│   └── web_portal.h        # Giao diện Web Portal WiFi, DNS Captive Portal, API LittleFS
+│   ├── duck_config.h       # Chân GPIO, hằng PWM 156.25kHz, cấu trúc SoundBank
+│   ├── duck_audio.h        # Interface Audio Engine dùng chung
+│   ├── sound_bank.h        # 5 âm thanh PROGMEM mặc định
+│   └── sound_data.h        # Dữ liệu âm thanh duck2.wav
 ├── src/
-│   └── main.cpp            # Khởi động nhánh kép Fast Boot, phát hiện nút bấm & điều phối
-├── tools/
-│   ├── convert_audio.py    # Python Studio cắt tỉa, nạp âm thanh trực tiếp trên máy tính
-│   └── web_gui.html        # Giao diện Studio PC
-├── partitions_4mb.csv      # Bảng phân chia 4MB Flash (1.8MB App, 2.1MB LittleFS)
-├── platformio.ini          # Cấu hình biên dịch PlatformIO cho ESP32-C3 Super Mini
-└── README.md               # Tài liệu kỹ thuật hoàn chỉnh này
+│   ├── duck_audio.cpp      # ISR, LEDC PWM, mmap Flash 0x1E0000 + fallback
+│   └── main.cpp            # 2 bản: ban_1_no_wifi & ban_2_smart_wifi
+├── release/GIAO KHACH/     # Gói bàn giao khách hàng (nén zip gửi khách)
+│   ├── index.html & huong-dan.html
+│   ├── nap_tieng_coi.bat, HUONG_DAN_SU_DUNG.txt, README.md
+│   ├── esptool.exe, esptool-bundle.js, sound_bank.bin
+│   └── sounds_sample/, sounds_input/, convert_audio.py, build_sound_bank.py
+├── tools/                  # Công cụ nội bộ thuần (tương tác release/GIAO KHACH)
+│   ├── build_sound_bank.py # Build sound_bank.bin, dò cổng ESP32, --sync-docs, --lfs
+│   ├── convert_audio.py    # Server local Studio
+│   └── nap_tieng_coi.bat
+├── docs/                   # GitHub Pages (index.html, huong-dan.html, esptool-bundle.js)
+├── partitions_4mb.csv
+├── platformio.ini
+└── README.md
 ```
 
 ### 6.2. Lệnh biên dịch (Compile)
 Mở Terminal tại thư mục dự án và chạy:
 ```powershell
-& "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run -e esp32c3_supermini
+& "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run
 ```
 
 ### 6.3. Lệnh nạp trực tiếp qua cổng USB (Upload)
 Cắm cáp Type-C từ bo mạch ESP32-C3 Super Mini vào máy tính và chạy:
 ```powershell
-& "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run -e esp32c3_supermini -t upload
+& "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run -e ban_1_no_wifi -t upload
+# hoặc bản Smart WiFi:
+& "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run -e ban_2_smart_wifi -t upload
 ```
 
 ---

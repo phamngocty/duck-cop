@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
 ===============================================================================
-AUDIO STUDIO WEB SERVER & CONVERTER FOR ESP32-C3 SPEED FX HORN
+AUDIO STUDIO WEB SERVER & CONVERTER FOR ESP32-C3 SPEED FX HORN (TOOLS)
 ===============================================================================
 - Giao diện trực quan đồ họa sóng âm (Waveform Visualizer)
 - Cắt tỉa (Trim start/end), điều chỉnh tốc độ, chuẩn hóa âm lượng (Normalize)
-- Đóng gói 5 Slot âm thanh thành sound_bank.bin và nạp thẳng qua USB
-- 100% ĐỘC LẬP: Không phụ thuộc mã nguồn C++, an toàn cung cấp cho khách hàng!
+- Đóng gói Sound Bank thành sound_bank.bin và nạp thẳng qua USB
+- Là công cụ nội bộ: đọc/ghi âm thanh tham chiếu trong release/GIAO KHACH
 ===============================================================================
 """
 
@@ -14,12 +14,12 @@ import sys
 import os
 import wave
 import json
+import socket
 import webbrowser
 import mimetypes
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 
-# Đảm bảo console Windows in tiếng Việt UTF-8 mượt mà
 if sys.platform.startswith('win'):
     try:
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')
@@ -28,32 +28,32 @@ if sys.platform.startswith('win'):
         pass
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-SAMPLE_DIR = os.path.join(SCRIPT_DIR, "sounds_sample")
-INPUT_DIR = os.path.join(SCRIPT_DIR, "sounds_input")
-HTML_PATH = os.path.join(SCRIPT_DIR, "index.html")
-OUTPUT_BIN = os.path.join(SCRIPT_DIR, "sound_bank.bin")
+ROOT_DIR = os.path.dirname(SCRIPT_DIR)
+CUSTOMER_DIR = os.path.join(ROOT_DIR, "release", "GIAO KHACH")
+SAMPLE_DIR = os.path.join(CUSTOMER_DIR, "sounds_sample") if os.path.isdir(os.path.join(CUSTOMER_DIR, "sounds_sample")) else os.path.join(SCRIPT_DIR, "sounds_sample")
+INPUT_DIR = os.path.join(CUSTOMER_DIR, "sounds_input") if os.path.isdir(os.path.join(CUSTOMER_DIR, "sounds_input")) else os.path.join(SCRIPT_DIR, "sounds_input")
+HTML_PATH = os.path.join(CUSTOMER_DIR, "index.html") if os.path.exists(os.path.join(CUSTOMER_DIR, "index.html")) else os.path.join(SCRIPT_DIR, "index.html")
+OUTPUT_BIN = os.path.join(CUSTOMER_DIR, "sound_bank.bin") if os.path.isdir(CUSTOMER_DIR) else os.path.join(SCRIPT_DIR, "sound_bank.bin")
 
 os.makedirs(SAMPLE_DIR, exist_ok=True)
 os.makedirs(INPUT_DIR, exist_ok=True)
 
-# Import bộ nạp sound_bank
 try:
     import build_sound_bank
 except ImportError:
     sys.path.insert(0, SCRIPT_DIR)
     import build_sound_bank
 
+
 def write_wav(file_path, pcm_bytes, sample_rate=16000):
-    """Ghi dữ liệu 8-bit PCM ra file WAV chuẩn mono"""
     with wave.open(file_path, 'wb') as w:
         w.setnchannels(1)
         w.setsampwidth(1)
         w.setframerate(sample_rate)
         w.writeframes(bytes(pcm_bytes))
 
-class AudioStudioHandler(BaseHTTPRequestHandler):
-    """HTTP Server phục vụ Web GUI và các tác vụ nạp âm thanh"""
 
+class AudioStudioHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         sys.stdout.write(f"[Studio Web] {args[0]} {args[1]}\n")
 
@@ -87,14 +87,10 @@ class AudioStudioHandler(BaseHTTPRequestHandler):
         query = parse_qs(parsed.query)
 
         if path in ["/", "/index.html"]:
-            target_html = HTML_PATH
+            target_html = HTML_PATH if os.path.exists(HTML_PATH) else os.path.join(SCRIPT_DIR, "index.html")
             if not os.path.exists(target_html):
-                alt_html = os.path.join(SCRIPT_DIR, "Audio_Studio.html")
-                if os.path.exists(alt_html):
-                    target_html = alt_html
-                else:
-                    self.send_error(404, "Audio_Studio.html not found")
-                    return
+                self.send_error(404, "index.html not found")
+                return
             with open(target_html, "rb") as f:
                 content = f.read()
             self.send_response(200)
@@ -126,11 +122,9 @@ class AudioStudioHandler(BaseHTTPRequestHandler):
                 return
 
             clean_name = os.path.basename(filename)
-            # Tìm file trong sounds_sample hoặc sounds_input
             file_path = os.path.join(INPUT_DIR, clean_name)
             if not os.path.exists(file_path):
                 file_path = os.path.join(SAMPLE_DIR, clean_name)
-
             if not os.path.exists(file_path):
                 self.send_error(404, f"File {clean_name} not found")
                 return
@@ -138,10 +132,8 @@ class AudioStudioHandler(BaseHTTPRequestHandler):
             mime_type, _ = mimetypes.guess_type(file_path)
             if not mime_type:
                 mime_type = "audio/wav"
-
             with open(file_path, "rb") as f:
                 content = f.read()
-
             self.send_response(200)
             self.send_header("Content-Type", mime_type)
             self.send_header("Content-Length", str(len(content)))
@@ -187,15 +179,12 @@ class AudioStudioHandler(BaseHTTPRequestHandler):
 
                 pcm_data = data.get("pcm", [])
                 sample_rate = int(data.get("sample_rate", 16000))
-
                 if not pcm_data:
                     self._send_json_response(400, {"success": False, "error": "No PCM data provided"})
                     return
 
                 target_wav = os.path.join(INPUT_DIR, f"slot{slot_idx}.wav")
                 write_wav(target_wav, pcm_data, sample_rate)
-
-                # Tự động cập nhật gói sound_bank.bin
                 build_sound_bank.build_sound_bank_binary(OUTPUT_BIN)
 
                 self._send_json_response(200, {
@@ -243,10 +232,8 @@ class AudioStudioHandler(BaseHTTPRequestHandler):
         else:
             self.send_error(404, "Endpoint not found")
 
-def start_gui_server(port=8765):
-    """Mở máy chủ local và tự động bật trình duyệt"""
-    import socket
 
+def start_gui_server(port=8765):
     for p in range(port, port + 20):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -271,12 +258,12 @@ def start_gui_server(port=8765):
     print("=" * 65)
 
     webbrowser.open(url)
-
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         print("\n[*] Đã đóng Audio Studio. Chúc bạn một ngày tốt lành!")
         httpd.server_close()
+
 
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "--build":
@@ -286,6 +273,7 @@ def main():
         build_sound_bank.flash_to_esp32(OUTPUT_BIN)
     else:
         start_gui_server()
+
 
 if __name__ == "__main__":
     main()
