@@ -1,174 +1,104 @@
-# 🦆 ESP32-C3 SPEED FX AUDIO STUDIO
-### 🌐 Phòng Thu Âm Thanh & Nạp Còi Xe Trực Tiếp 1-Click (Web Serial)
+# 🦆 CÒI XE ESP32-C3 SPEED FX — HƯỚNG DẪN KHÁCH HÀNG
 
-[![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Live%20Demo-00f0aa?style=for-the-badge&logo=github)](https://phamngocty.github.io/duck-cop/)
-[![Microcontroller](https://img.shields.io/badge/MCU-ESP32--C3%20Super%20Mini-00d2ff?style=for-the-badge&logo=espressif)](https://www.espressif.com/)
-[![Web Serial](https://img.shields.io/badge/Web%20Serial%20API-Chrome%20%2F%20Edge%20%2F%20Android-ffb834?style=for-the-badge&logo=googlechrome)](https://developer.mozilla.org/en-US/docs/Web/API/Web_Serial_API)
-[![Audio Power](https://img.shields.io/badge/Amply-PAM8403%20%2F%20PAM8610-ff4772?style=for-the-badge)](https://en.wikipedia.org/wiki/Class-D_amplifier)
-[![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
+**Tác giả / Kênh:** TỰ LÀM ĐIỆN TỬ (Phạm Ngọc Tỷ) • **Phiên bản:** v2.0.0
 
-> **Kênh sáng tạo & Bản quyền:** [TỰ LÀM ĐIỆN TỬ](https://www.youtube.com/) (Tác giả: **Tỷ**)  
-> **Phiên bản:** v2.0.0 (2 bản firmware: `ban_1_no_wifi` & `ban_2_smart_wifi`, Fast Boot < 1ms, 100% Full Volume, Web Serial 1-Click, LittleFS Partition 0x1E0000)
+> Gói này chứa mọi thứ bạn cần để đổi tiếng còi và cấu hình còi xe ESP32-C3:
+> Web Studio (GitHub Pages), công cụ nạp offline Windows, 18 âm mặc định,
+> 18 file âm thanh mẫu và hướng dẫn chi tiết.
 
 ---
 
-## 🚀 0. HAI PHIÊN BẢN FIRMWARE & CÁCH BIÊN DỊCH
+## 🚀 Bắt đầu trong 30 giây (không cần cài đặt)
 
-| Môi trường (`platformio.ini`) | `ENABLE_WIFI` | Mục đích & phần cứng | Chân GPIO chính |
-| :--- | :---: | :--- | :--- |
-| **`ban_1_no_wifi`** | `0` | Cấp nguồn 12V trực tiếp theo nhịp xi nhan/phanh; 0% WiFi/LwIP; tự động phát lặp lại (nghỉ 1500ms) | `GPIO3` Audio PWM, `GPIO8` LED, `GPIO9` BOOT, `GPIO1` nút phụ tay lái (Active LOW) |
-| **`ban_2_smart_wifi`** | `1` | Nguồn sau khóa ACC; 3 kênh trigger Active HIGH; WiFi SoftAP `COI-XE-SMART` mặc định TẮT | `GPIO3` Audio PWM, `GPIO8` LED, `GPIO9` BOOT, `GPIO1` Xi nhan, `GPIO2` Phanh/Stop, `GPIO4` Số lùi/Nút phụ |
+1. Cắm **cáp USB Type-C truyền dữ liệu** từ còi xe vào máy tính hoặc điện thoại Android (qua cáp OTG).
+2. Mở trình duyệt **Google Chrome** hoặc **Microsoft Edge**.
+3. Truy cập **`https://phamngocty.github.io/duck-cop/`** (hoặc nhấp đúp **`nap_tieng_coi.bat`** để dùng bản offline).
+4. Chọn tiếng → bấm **⚡ Nạp Còi Xe (Web Serial)** → chọn cổng **USB Serial Device** của ESP32-C3 → nạp xong trong 3 giây.
+5. Muốn tải âm mới miễn phí? Vào **`https://tiengdong.com/`** → tải MP3/WAV → bấm **Đổi bằng file MP3/WAV** trong Web Studio.
 
-- **`ban_2_smart_wifi`:** Giữ nút `BOOT >= 3000ms` để bật/tắt WiFi SoftAP `COI-XE-SMART` (`192.168.4.1`, Captive Portal). Nhấn nhả `BOOT 35ms–1500ms` khi có kênh HIGH → đổi slot riêng kênh đó và phát thử.
-- **Biên dịch:** `& "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run` (chạy cả 2 môi trường).
-
----
-
-## 📖 1. TỔNG QUAN DỰ ÁN (TL;DR)
-
-**ESP32-C3 Speed FX Audio Studio** là giải pháp phần mềm và phần cứng toàn diện biến vi điều khiển **ESP32-C3 Super Mini** kết hợp mạch khuếch đại **PAM8403 (2x3W)** thành một chiếc còi xe máy thông minh, siêu tốc và độc đáo:
-- **Kêu tức thì trong $< 1\text{ ms}$:** Khớp trọn vẹn với chu kỳ chớp ngắt quãng của rơ-le xi nhan xe máy (~350ms BẬT / 350ms TẮT), không bao giờ bị câm hoặc hụt tiếng như các module MP3 truyền thống (DFPlayer Mini, JQ6500).
-- **Âm lượng cực đại 100%:** Bơm trực tiếp dữ liệu RAW PCM 8-bit ra PWM với biên độ đỉnh-đỉnh $V_{pp} = 3.3\text{V}$, âm thanh đanh giòn, vang xa khắp đường phố.
-- **Triệt tiêu hoàn toàn tiếng "BỤP":** Khóa mức phân cực DC 128 (1.65V) ngay vi-giây đầu tiên, bảo vệ củ loa tuyệt đối.
-- **Nạp âm thanh 1-Click qua Web Serial:** Người dùng chỉ cần vào trang web GitHub Pages bằng trình duyệt Chrome/Edge (trên máy tính hoặc điện thoại Android cắm cáp OTG Type-C), cắt nhạc và bấm nạp trực tiếp vào còi xe trong 3 giây mà **không cần cài đặt Python, driver hay phần mềm phức tạp nào!**
+> ⚠️ Dùng cáp **truyền dữ liệu (data)**. Nếu hộp thoại không hiện cổng, giữ nút **BOOT** trên mạch còi rồi cắm lại cáp.
 
 ---
 
-## 🚀 2. TRẢI NGHIỆM TRỰC TUYẾN TRÊN GITHUB PAGES
+## 📁 Thư mục giao khách (`GIAO KHACH/`) có gì?
 
-Truy cập ngay phòng thu âm thanh trực tuyến:  
-👉 **[ESP32-C3 Audio Studio Online](https://phamngocty.github.io/duck-cop/)** *(Thay bằng URL repo của bạn)*
+| File / Thư mục | Công dụng |
+| :--- | :--- |
+| **`nap_tieng_coi.bat`** | Nhấp đúp để nạp còi ngay (mở Web Studio cục bộ hoặc nạp offline `sound_bank.bin`) |
+| **`huong-dan.html`** | Hướng dẫn hoàn chỉnh duy nhất (bắt đầu nhanh, lắp đặt, Bản 1/Bản 2, âm chào, 18 âm, Web Studio, offline, sự cố, FAQ) |
+| **`01_NAP_NHAC_NHANH/`** | Gộp Web Studio + công cụ + âm mẫu: `index.html`, `convert_audio.py`, `build_sound_bank.py`, `esptool.exe`, `esptool-bundle.js`, `sound_bank.bin`, `boot_config.json`, `sounds_sample/`, `sounds_input/` |
 
-### Thao tác 3 bước đơn giản:
-1. **Chọn âm thanh:** Chọn các mẫu có sẵn trong thư viện độc quyền (Vịt còi xe, Vịt kêu đơn, Bò rống, Còi cảnh sát...) hoặc bấm tải file MP3/WAV yêu thích từ thiết bị.
-2. **Cắt nhạc & Tùy chỉnh:** Kéo chọn đoạn sóng âm ưng ý, kéo thanh âm lượng (100% - 250%) và bấm nghe thử trực tiếp.
-3. **Nạp vào còi xe:** Cắm cáp USB Type-C từ còi xe vào máy tính hoặc điện thoại Android (qua đầu chuyển OTG) $\rightarrow$ Bấm nút **`⚡ Nạp Còi Xe (Web Serial)`** ở góc trên $\rightarrow$ Chọn cổng COM $\rightarrow$ Xong trong 3 giây!
-
----
-
-## ⚙️ 3. ĐỘT PHÁ CÔNG NGHỆ & THÔNG SỐ KỸ THUẬT
-
-| Thông số | Giá trị kỹ thuật | Ý nghĩa thực tế |
-| :--- | :--- | :--- |
-| **Vi điều khiển** | ESP32-C3 Super Mini (RISC-V 160MHz) | Kích thước siêu nhỏ gọn, dễ giấu vào dàn áo xe máy |
-| **Tốc độ khởi động (Boot Time)** | **$< 1\text{ ms}$** (Zero-Overhead Fast Boot) | Không có delay, kêu ngay microsecond đầu tiên khi có điện |
-| **Tần số sóng mang PWM** | **156.25 kHz** (8-bit LEDC) | Vượt xa ngưỡng nghe tai người (20Hz - 20kHz), âm thanh sạch |
-| **Mạch lọc giải điều chế** | Mạch lọc RC Low-Pass: $R = 1\text{ k}\Omega$, $C = 100\text{ nF}$ (104) | Triệt tiêu triệt để sóng mang PWM, tái tạo sóng âm analog êm dịu |
-| **Mạch công suất âm thanh** | PAM8403 (Stereo Class-D 2x3W) hoặc PAM8610 (15W) | Hiệu suất cao > 90%, không tỏa nhiệt, tiếng còi to rõ |
-| **Điện áp hoạt động** | 12V DC qua mạch hạ áp Mini360 / MP1584 hạ về 5.0V | Hoạt động an toàn với hệ thống điện ắc quy xe máy/ô tô |
-| **Bộ nhớ Flash nạp âm thanh** | Phân vùng `littlefs` tại offset `0x1E0000` (dung lượng 2.1 MB) | Nạp âm thanh độc lập mà không ảnh hưởng đến firmware vi điều khiển |
+Bạn **không cần** đụng vào các file `.py`, `.js`, `.exe` — chỉ làm theo 3 cách dưới đây.
 
 ---
 
-## 🔌 4. SƠ ĐỒ ĐẤU DÂY & KẾT NỐI PHẦN CỨNG
+## 🛠️ 3 cách sử dụng còi xe
 
-### 4.1. Sơ đồ khối nguyên lý
+### Cách 1 — Nạp trực tuyến 1-Click (khuyên dùng, không cần cài gì)
+1. Mở `https://phamngocty.github.io/duck-cop/` bằng Chrome hoặc Edge.
+2. Chọn Slot **0–17** muốn đổi:
+   - Bấm **🎵 Thư Viện Mẫu (9+)** để chọn tiếng có sẵn, hoặc
+   - Bấm **Đổi bằng file MP3/WAV** để tải bài hát của bạn lên.
+   - Chưa có file? Tải âm thanh MP3/WAV miễn phí tại **`https://tiengdong.com/`** rồi tải lên Studio.
+3. Kéo chuột trên biểu đồ sóng âm để cắt đoạn ưng ý; chỉnh âm lượng; bấm nghe thử.
+4. Cắm cáp USB Type-C từ còi xe vào máy tính / OTG Android.
+5. Bấm **⚡ Nạp Còi Xe (Web Serial)** → chọn cổng **USB Serial Device** → chờ 3 giây.
+6. Rút cáp, bật khóa xe và thử tiếng mới.
 
-```text
-               +-------------------------------------------------------------+
-               |                  NGUỒN 12V XI NHAN / PHANH XE               |
-               +-----------------------------+-------------------------------+
-                                             |
-                      +----------------------+----------------------+
-                      | (+) 12V Dây dương                           | (-) Mass sườn xe (GND)
-                      v                                             v
-         +---------------------------+                 +---------------------------+
-         |  HẠ ÁP MINI360 / MP1584   |                 |    GND CHUNG TOÀN MẠCH    |
-         |  (IN: 12V  ->  OUT: 5.0V) |                 +-------------+-------------+
-         +-------------+-------------+                               |
-                       | OUT: 5.0V                                   |
-                       v                                             |
-         +---------------------------+                               |
-         | ESP32-C3 SUPER MINI       |                               |
-         | - Chân 5V / GND           |<------------------------------+
-         | - GPIO3: PWM Audio Out    |                               |
-         | - GPIO9: Nút BOOT trên bo |                               |
-         | - GPIO1: Nút phụ ngoài xe |                               |
-         | - GPIO8: LED chỉ thị xanh |                               |
-         +-------------+-------------+                               |
-                       |                                             |
-                       | GPIO3 (Xung PWM 156.25kHz)                  |
-                       v                                             |
-         +---------------------------+                               |
-         |   MẠCH LỌC RC GIẢI ĐIỀU   |                               |
-         |   - R = 1 kΩ              |                               |
-         |   - C = 100 nF (Mã 104)   |--------(Nối mass tụ 104)------+
-         +-------------+-------------+                               |
-                       | Audio Analog sạch                           |
-                       v                                             |
-         +---------------------------+                               |
-         |   AMPLY PAM8403 (2x3W)    |<-------(Nuôi 5V & Mass)-------+
-         +-------------+-------------+
-                       |
-                       v
-              [ CỦ LOA 3W - 5W ]
-```
+### Cách 2 — Nạp offline trên Windows (khi không có mạng)
+1. Cắm cáp USB Type-C từ còi xe vào máy tính.
+2. Nhấp đúp **`nap_tieng_coi.bat`** ngay thư mục `GIAO KHACH`:
+   - Máy có Python 3 → tự mở Web Studio cục bộ tại `http://127.0.0.1:<cổng>` → bấm **⚡ Nạp Còi Xe (Web Serial)** hoặc **🛠️ Tự Dò & Nạp (esptool)**.
+   - Máy chưa có Python → tự mở link Online, và hỏi có nạp thẳng `sound_bank.bin` qua `esptool.exe` không (bấm `Y`).
+3. **Cách thả file nhanh:** thả file nhạc vào `01_NAP_NHAC_NHANH/sounds_input`, đổi tên `slot0.wav`, `slot1.wav`, … rồi chạy `nap_tieng_coi.bat`.
 
-### 4.2. Bảng chân kết nối (Pinout Mapping)
-
-| Tên chân | Chân ESP32-C3 | Kết nối phần cứng | Chức năng chi tiết |
-| :--- | :---: | :--- | :--- |
-| **`AUDIO_PIN`** | **GPIO3** | Nối qua trở $1\text{ k}\Omega$ + tụ $100\text{ nF}$ xuống GND $\rightarrow$ Ngõ `L_IN` PAM8403 | Xuất tín hiệu âm thanh PWM 156.25 kHz (8-bit) |
-| **`LED_PIN`** | **GPIO8** | Đèn LED xanh tích hợp sẵn trên mạch Super Mini | Active LOW (Sáng đèn khi còi phát âm thanh) |
-| **`BOOT_PIN`** | **GPIO9** | Nút bấm BOOT trên mạch | Nhấn nhả = Đổi âm; Nhấn giữ = Mở cài đặt |
-| **`EXT_BUTTON_PIN`**| **GPIO1** | Nối dây ra nút bấm phụ ngoài tay lái xe (Active LOW) | Bấm đổi tiếng tiện lợi trực tiếp trên ghi-đông xe |
-| **`5V`** | **5V** | Nối với ngõ ra 5.0V của mạch hạ áp Mini360 | Nguồn nuôi vi điều khiển và mạch công suất |
-| **`GND`** | **GND** | Nối chung Mass toàn mạch | Điểm quy chiếu điện áp hệ thống |
+### Cách 3 — Đổi tiếng trực tiếp trên xe (không cần máy tính/điện thoại)
+- **Bản 1 — `ban_1_no_wifi` (nguồn 12V theo nhịp xi nhan/phanh):**
+  - Bật chìa khóa xe → nhấn nhả nhanh **nút phụ trên tay lái** (35ms – 1.5s) → còi nhảy xoay vòng `Slot 0 → Slot 1 → … → Slot cuối → Slot 0`, phát thử và tự lưu nhớ.
+- **Bản 2 — `ban_2_smart_wifi` (nguồn sau khóa ACC, 3 kênh Xi nhan / Phanh / Số lùi):**
+  - **Âm thanh chào khởi động:** khi bật chìa khóa (không kênh nào HIGH), còi phát âm chào (mặc định Slot 5 — "Chào khởi CarPlay VF3"). Trên trang chính `index.html`, mục **👋 Âm thanh chào khởi động (Bản 2)**: bấm **🔊 Tiếng chào: BẬT/TẮT**, chọn **Slot 0–17**, bấm **▶ Nghe thử** → **💾 Lưu âm chào** → **⚡ Nạp Còi Xe** (local server lưu `boot_config.json` + rebuild `sound_bank.bin`), hoặc đổi trong WiFi Portal `192.168.4.1`.
+  - **3 kênh TRIG (Bản 2):** mục **🔌 Cấu hình 3 kênh TRIG — Bản 2** chọn Slot cho `TRIG_1` (GPIO1 Xi nhan), `TRIG_2` (GPIO2 Phanh/Stop), `TRIG_3` (GPIO4 Số lùi/Nút phụ) → **💾 Lưu 3 kênh TRIG** → **⚡ Nạp Còi Xe**. Khi 1 kênh HIGH, nhấn nhả nhanh **BOOT 35ms–1500ms** để đổi slot riêng kênh đó + phát thử.
+  - **Tự nhận diện Bản 1 / Bản 2 khi nạp:** đầu mỗi firmware có marker `DUCK_FW_BAN1` / `DUCK_FW_BAN2`; khi bấm nạp, công cụ đọc app partition `0x10000` để nhận diện. Bản 1 tự động tắt tiếng chào (`BOOT` = 255); Bản 2 nạp kèm cấu hình 3 kênh TRIG.
+  - Khi 1 kênh đang điện (HIGH), nhấn nhả nhanh **BOOT** (35ms – 1.5s) để đổi slot riêng kênh đó (tự lưu NVS + phát thử).
+  - Nhấn giữ **BOOT ≥ 3 giây** để bật/tắt WiFi **`COI-XE-SMART`** → mở `http://192.168.4.1` (Web Portal tích hợp trong firmware, không phải file `index.html`) để chọn Slot & Chế độ phát cho từng kênh, chọn **Âm thanh chào khởi động** và bấm **Test nghe thử**.
 
 ---
 
-## 🎵 5. DANH MỤC ÂM THANH MẶC ĐỊNH (SOUND BANK)
+## 🔌 Lắp đặt lên xe máy (3 bước)
 
-Mạch hỗ trợ lưu trữ nhiều tiếng còi độc lập:
-- 🦆 **Slot 0:** **Vịt Còi Xe Chuẩn (Duck 2 - 32kHz)** $\rightarrow$ Tiếng vịt đanh giòn, 800 mẫu đệm DC êm dịu, kêu cực vang dội.
-- 🦆 **Slot 1:** **Vịt Kêu Đơn (Duck 1 - 16kHz)** $\rightarrow$ Tiếng quạc ngắn gọn, dứt khoát 1 nhịp.
-- 🐮 **Slot 2:** **Bò Rống (Cow Mooing - 16kHz)** $\rightarrow$ Tiếng bò kêu hài hước, độc lạ và trầm ấm.
-- 🚨 **Slot 3:** **Còi Cảnh Sát (Police Siren - 16kHz)** $\rightarrow$ Tiếng hụ còi ưu tiên dồn dập, mạnh mẽ.
-- 🔊 **Slot 4:** **Còi Bíp Xi-nhan (Beep Beep - 16kHz)** $\rightarrow$ Tiếng bíp kép thanh mảnh, hiện đại.
-- 🎵 **Slot 5:** **Âm Tự Nạp (LittleFS Custom Audio)** $\rightarrow$ Phát file âm thanh riêng do chính bạn tải lên qua Web Studio.
+1. **Dây đỏ (+):** nối vào dây dương sau rơ-le xi nhan (hoặc còi zin / đèn phanh).
+2. **Dây đen (−):** bắt vào ốc sườn kim loại xe (Mass).
+3. **Củ loa:** gắn vị trí thoáng trong dàn áo (hốc mặt nạ / dưới yếm), miệng loa chúc nhẹ xuống đất để thoát nước.
+
+> **Bản 2 (`ban_2_smart_wifi`):** 3 dây tín hiệu Active HIGH — `GPIO1` (Xi nhan), `GPIO2` (Phanh/Stop), `GPIO4` (Số lùi/Nút phụ).
 
 ---
 
-## 🛠️ 6. HƯỚNG DẪN SỬ DỤNG CHO NGƯỜI DÙNG
+## 🎵 18 âm mặc định (build từ `01_NAP_NHAC_NHANH/sounds_sample`)
 
-### Cách 1: Nạp trực tuyến 1-Click trên Web (Khuyên dùng)
-1. Truy cập trang web GitHub Pages của dự án trên trình duyệt Chrome, Edge, Cốc Cốc hoặc Chrome trên Android.
-2. Tải bài hát hoặc chọn tiếng còi mong muốn, kéo chuột cắt đoạn hay nhất.
-3. Cắm cáp USB Type-C từ còi xe vào máy tính hoặc cắm đầu OTG vào điện thoại Android.
-4. Bấm nút **`⚡ Nạp Còi Xe (Web Serial)`** $\rightarrow$ Chọn cổng COM kết nối $\rightarrow$ Mạch tự nạp và khởi động lại sau 3 giây!
-
-### Cách 2: Đổi tiếng còi trực tiếp trên xe máy (Không cần máy tính)
-1. Bật khóa xe máy (cấp điện liên tục cho mạch còi).
-2. Nhấn nhả nhanh nút bấm phụ trên tay lái (nhấn dưới 1.5 giây rồi thả ra).
-3. Còi sẽ nhảy ngay sang tiếng tiếp theo:
-   $$\text{Slot 0} \longrightarrow \text{Slot 1} \longrightarrow \text{Slot 2} \longrightarrow \text{Slot 3} \longrightarrow \text{Slot 4} \longrightarrow \text{Slot 5} \longrightarrow \text{Slot 0}$$
-4. Còi phát thử ngay tiếng mới tại chỗ và tự động lưu nhớ vĩnh viễn vào bộ nhớ RTC SRAM / NVS Flash (tắt khóa xe bật lại vẫn kêu đúng tiếng đã chọn).
-
-### Cách 3: Nạp offline trên máy tính Windows (Khi không có mạng)
-1. Tải toàn bộ thư mục repo này về máy tính.
-2. Cắm cáp USB Type-C từ còi xe vào máy tính.
-3. Nhấp đúp chuột vào file **`nap_tieng_coi.bat`** để khởi chạy Audio Studio cục bộ qua cổng `http://localhost:8765` và nạp âm thanh offline.
+Slot 0–4: 5 tiếng còi chuẩn (Vịt Chuẩn, Vịt Đơn, Vịt Đôi, Bò Rống, Cảnh Sát).  
+Slot 5–17: 13 file mẫu còn lại — gồm **Slot 5: Chào khởi CarPlay VF3** (mặc định âm chào Bản 2), Dragon Wow, Hello Thằng Em, Hi Chào Cậu, Chó Sủa, Dê Cừu, Gà Gáy, Meme Wow, Vịt Quạc Thật, Động Cơ Siêu Xe, Xe Máy Chạy, Giọng Anh Ba Quá Vay, Yamate Kudasai.
 
 ---
 
-## ❓ 7. CÂU HỎI THƯỜNG GẶP (TROUBLESHOOTING)
+## ❓ Xử lý sự cố nhanh
 
-1. **Tại sao còi lại kêu to rõ hơn hẳn các mạch còi thông thường?**
-   - Phiên bản v2.0 đã loại bỏ hoàn toàn các thuật toán giảm biên độ số và bộ lọc làm mềm âm thanh trong ngắt Timer. Byte PCM $0 - 255$ được bơm trực tiếp ra chân PWM với biên độ đỉnh-đỉnh $V_{pp} = 3.3\text{V}$, giúp amply Class-D khai thác trọn vẹn 100% công suất 3W.
-2. **Còi có bị câm nếu file nạp vào bị lỗi không?**
-   - Hoàn toàn không. Firmware có cơ chế tự kiểm tra lỗi thông minh: Nếu file trong phân vùng Flash bị lỗi hoặc chưa có, mạch sẽ tự động nhảy về Slot 0 (Vịt còi xe chuẩn) để còi luôn luôn hoạt động bình thường trên đường.
-3. **Mạch có chống nước không?**
-   - Khi lắp đặt lên xe máy, bạn cần đặt mạch vi điều khiển và mạch hạ áp vào hộp nhựa bảo vệ chống nước, dán keo nến hoặc silicon kín các đầu dây ra vào.
-
----
-
-## 📞 LIÊN HỆ & BẢN QUYỀN
-
-- **Tác giả:** Phạm Ngọc Tỷ
-- **Kênh YouTube:** [TỰ LÀM ĐIỆN TỬ](https://www.youtube.com/)
-- **Kênh TikTok:** [@tulamdientu](https://www.tiktok.com/)
-- Mọi đóng góp, báo lỗi hoặc yêu cầu tính năng mới xin vui lòng tạo [Issue](https://github.com/phamngocty/duck-cop/issues) hoặc gửi Pull Request!
+| Hiện tượng | Cách xử lý |
+| :--- | :--- |
+| Không thấy cổng COM nào | Dùng cáp **data**, thử cổng USB khác, giữ **BOOT** rồi cắm lại cáp. |
+| Thấy COM1 / Bluetooth lẫn vào | Tick **“Chỉ hiện cổng USB ESP32”**, hoặc bấm **🛠️ Tự Dò & Nạp (esptool)**. |
+| Nạp báo sai chip | Chọn lại cổng **USB Serial Device** khác (nếu máy cắm nhiều mạch ESP). |
+| Web không mở cổng COM | Đừng mở file `file://`; dùng link GitHub Pages hoặc `nap_tieng_coi.bat`. |
+| Còi bị câm sau khi nạp | Nạp lại Slot 0; firmware tự fallback về Slot 0 nếu dữ liệu lỗi. |
 
 ---
-*Chúc bạn có những trải nghiệm chế tạo thú vị và độc đáo cùng chiếc còi xe thông minh ESP32-C3!*
 
+## 📞 Liên hệ & tài liệu
+
+- 🌐 Web Studio nạp nhạc: `https://phamngocty.github.io/duck-cop/`
+- 📖 Hướng dẫn kỹ thuật & sơ đồ: `https://phamngocty.github.io/duck-cop/huong-dan.html`
+- 🌐 Tải âm thanh miễn phí: `https://tiengdong.com/`
+- 👤 Tác giả / Kênh **TỰ LÀM ĐIỆN TỬ** (Phạm Ngọc Tỷ)
+
+---
+*Chúc bạn dùng còi xe vui vẻ và an toàn!*

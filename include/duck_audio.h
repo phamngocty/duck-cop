@@ -14,6 +14,10 @@ extern ActiveSound active_sounds[SOUND_BANK_MAX_SLOTS];
 extern uint8_t total_active_slots;
 #if ENABLE_WIFI
 extern char slot_names[SOUND_BANK_MAX_SLOTS][33];
+extern uint8_t sound_bank_boot_slot;
+extern uint8_t sound_bank_ch_slot[3];
+extern uint8_t sound_bank_ch_mode[3];
+extern uint32_t sound_bank_ch_ver;
 #endif
 
 extern RTC_DATA_ATTR uint8_t rtc_saved_slot;

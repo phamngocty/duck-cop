@@ -4,6 +4,10 @@ ActiveSound active_sounds[SOUND_BANK_MAX_SLOTS];
 uint8_t total_active_slots = SOUND_BANK_COUNT;
 #if ENABLE_WIFI
 char slot_names[SOUND_BANK_MAX_SLOTS][33];
+uint8_t sound_bank_boot_slot = SOUND_BANK_BOOT_NONE;
+uint8_t sound_bank_ch_slot[3] = {0, 1, 2};
+uint8_t sound_bank_ch_mode[3] = {0, 0, 1};
+uint32_t sound_bank_ch_ver = 0;
 #endif
 
 RTC_DATA_ATTR uint8_t rtc_saved_slot = 0;
@@ -148,6 +152,16 @@ void copySlotName(uint8_t idx, const char* name) {
 
 void initSoundBank() {
     total_active_slots = SOUND_BANK_COUNT;
+#if ENABLE_WIFI
+    sound_bank_boot_slot = SOUND_BANK_BOOT_NONE;
+    sound_bank_ch_slot[0] = 0;
+    sound_bank_ch_slot[1] = 1;
+    sound_bank_ch_slot[2] = 2;
+    sound_bank_ch_mode[0] = 0;
+    sound_bank_ch_mode[1] = 0;
+    sound_bank_ch_mode[2] = 1;
+    sound_bank_ch_ver = 0;
+#endif
     if (total_active_slots > SOUND_BANK_MAX_SLOTS) total_active_slots = SOUND_BANK_MAX_SLOTS;
 
     for (int i = 0; i < total_active_slots; i++) {
@@ -178,6 +192,40 @@ void initSoundBank() {
                 if (count > SOUND_BANK_MAX_SLOTS) count = SOUND_BANK_MAX_SLOTS;
                 if (count > 0) {
                     total_active_slots = count;
+#if ENABLE_WIFI
+                    uint32_t header_size = (count <= 11) ? 512 : 1024;
+                    if (header_size >= 12 && header_size <= part->size) {
+                        uint32_t boot_magic = 0;
+                        memcpy(&boot_magic, ((const uint8_t*)mapped_data) + header_size - 8, 4);
+                        uint8_t boot_slot = ((const uint8_t*)mapped_data)[header_size - 4];
+                        if (boot_magic == SOUND_BANK_BOOT_MAGIC) {
+                            sound_bank_boot_slot = (boot_slot < count || boot_slot == SOUND_BANK_BOOT_NONE)
+                                ? boot_slot : SOUND_BANK_BOOT_NONE;
+                        }
+                    }
+                    if (header_size >= SOUND_BANK_CH_TRAILER_SIZE && header_size <= part->size) {
+                        const uint8_t* ch_tr = ((const uint8_t*)mapped_data) + header_size - SOUND_BANK_CH_TRAILER_SIZE;
+                        uint32_t ch_magic = 0;
+                        memcpy(&ch_magic, ch_tr, 4);
+                        if (ch_magic == SOUND_BANK_CH_MAGIC) {
+                            uint8_t s0 = ch_tr[4];
+                            uint8_t s1 = ch_tr[5];
+                            uint8_t s2 = ch_tr[6];
+                            uint8_t m0 = ch_tr[7];
+                            uint8_t m1 = ch_tr[8];
+                            uint8_t m2 = ch_tr[9];
+                            uint32_t ver = 0;
+                            memcpy(&ver, ch_tr + 10, 4);
+                            if (s0 < count) sound_bank_ch_slot[0] = s0;
+                            if (s1 < count) sound_bank_ch_slot[1] = s1;
+                            if (s2 < count) sound_bank_ch_slot[2] = s2;
+                            sound_bank_ch_mode[0] = (m0 != 0) ? 1 : 0;
+                            sound_bank_ch_mode[1] = (m1 != 0) ? 1 : 0;
+                            sound_bank_ch_mode[2] = (m2 != 0) ? 1 : 0;
+                            sound_bank_ch_ver = ver;
+                        }
+                    }
+#endif
                     for (int i = 0; i < count; i++) {
                         uint32_t off = bank->slots[i].offset;
                         uint32_t len = bank->slots[i].length;

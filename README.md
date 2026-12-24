@@ -23,7 +23,7 @@
 | **`ban_2_smart_wifi`** | `1` | Nguồn sau khóa ACC; 3 kênh trigger Active HIGH; WiFi SoftAP `COI-XE-SMART` mặc định TẮT | `GPIO3` Audio PWM, `GPIO8` LED, `GPIO9` BOOT, `GPIO1` Xi nhan, `GPIO2` Phanh/Stop, `GPIO4` Số lùi/Nút phụ |
 
 - **`ban_1_no_wifi`:** Nhấn nhả nhanh `BOOT` hoặc nút phụ (`35ms – 1500ms`) → chuyển tiếng kế tiếp, lưu RTC SRAM + NVS (`coi_config/slot`).
-- **`ban_2_smart_wifi`:** Mỗi kênh lưu riêng NVS (`chX_slot`, `chX_mode`: `0` = phát 1 lần, `1` = lặp khi giữ HIGH). Nhấn giữ `BOOT >= 3000ms` → bật/tắt WiFi SoftAP `COI-XE-SMART` (`192.168.4.1`, Captive Portal, web cấu hình chọn slot/chế độ + nghe thử). Nhấn nhả `BOOT 35ms–1500ms` khi có 1 kênh HIGH → đổi slot riêng kênh đó và phát thử.
+- **`ban_2_smart_wifi`:** Mỗi kênh lưu riêng NVS (`chX_slot`, `chX_mode`: `0` = phát 1 lần, `1` = lặp khi giữ HIGH). Nhấn giữ `BOOT >= 3000ms` → bật WiFi SoftAP `COI-XE-SMART` (`192.168.4.1`, Captive Portal, web cấu hình chọn slot/chế độ + nghe thử), không lưu trạng thái và tự tắt sau 2 phút timeout. Nhấn nhả `BOOT 35ms–1500ms` khi có 1 kênh HIGH → đổi slot riêng kênh đó và phát thử.
 
 ### Lệnh biên dịch cả 2 bản:
 ```powershell
@@ -207,14 +207,19 @@ duck cop/
 │   ├── duck_audio.cpp      # ISR, LEDC PWM, mmap Flash 0x1E0000 + fallback
 │   └── main.cpp            # 2 bản: ban_1_no_wifi & ban_2_smart_wifi
 ├── release/GIAO KHACH/     # Gói bàn giao khách hàng (nén zip gửi khách)
-│   ├── index.html & huong-dan.html
-│   ├── nap_tieng_coi.bat, HUONG_DAN_SU_DUNG.txt, README.md
-│   ├── esptool.exe, esptool-bundle.js, sound_bank.bin
-│   └── sounds_sample/, sounds_input/, convert_audio.py, build_sound_bank.py
-├── tools/                  # Công cụ nội bộ thuần (tương tác release/GIAO KHACH)
+│   ├── huong-dan.html                   # Bản hướng dẫn hoàn chỉnh duy nhất (tất cả nội dung)
+│   ├── nap_tieng_coi.bat                # Nạp nhanh 1-Click (mở Studio local hoặc nạp sound_bank.bin)
+│   ├── 01_NAP_NHAC_NHANH/               # Gộp: Web Studio + công cụ offline + âm mẫu
+│   │   ├── index.html, convert_audio.py, nap_tieng_coi.bat
+│   │   ├── build_sound_bank.py, esptool.exe, esptool-bundle.js, sound_bank.bin
+│   │   └── sounds_sample/ (18 file mẫu), sounds_input/ (slot0.wav...)
+│   └── 04_TAI_LIEU_KY_THUAT/            # HUONG_DAN_SU_DUNG.txt (bản văn bản ngắn)
+├── tools/                  # Công cụ nội bộ thuần (không chứa bản sao khách hàng)
 │   ├── build_sound_bank.py # Build sound_bank.bin, dò cổng ESP32, --sync-docs, --lfs
-│   ├── convert_audio.py    # Server local Studio
-│   └── nap_tieng_coi.bat
+│   ├── convert_audio.py    # Server local Studio (dùng chung cấu trúc GIAO KHACH)
+│   ├── nap_tieng_coi.bat   # Mở Studio nội bộ
+│   ├── nap_firmware.py     # Nạp firmware ban_1_no_wifi / ban_2_smart_wifi
+│   └── nap_firmware.bat    # Menu nạp firmware
 ├── docs/                   # GitHub Pages (index.html, huong-dan.html, esptool-bundle.js)
 ├── partitions_4mb.csv
 ├── platformio.ini

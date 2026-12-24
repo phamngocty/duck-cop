@@ -22,6 +22,7 @@
 #define AP_SSID            "COI-XE-SMART"
 #define DNS_PORT           53
 #define HTTP_PORT          80
+#define WIFI_PORTAL_TIMEOUT_MS 120000UL
 #endif
 
 // ----------------------------------------------------------------------------
@@ -33,6 +34,10 @@
 #define LOOP_PAUSE_MS      1500
 
 #define SOUND_BANK_MAGIC      0x4B435544
+#define SOUND_BANK_BOOT_MAGIC 0x544F4F42
+#define SOUND_BANK_BOOT_NONE  255
+#define SOUND_BANK_CH_MAGIC   0x46434843
+#define SOUND_BANK_CH_TRAILER_SIZE 24
 #define SOUND_BANK_MAX_SLOTS  20
 
 struct SoundSlotMeta {

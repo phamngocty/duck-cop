@@ -1,0 +1,12 @@
+# HANDOFF
+- **Mục tiêu:** Bản 2 `ban_2_smart_wifi` giữ BOOT ≥ 3s bật WiFi SoftAP `COI-XE-SMART` (không lưu trạng thái, không toggle) và tự tắt sau timeout 120s; cập nhật công cụ nạp firmware và nạp lên mạch.
+- **Đã làm:**
+  - `include/duck_config.h`: thêm `WIFI_PORTAL_TIMEOUT_MS 120000UL`.
+  - `src/main.cpp`: thêm `wifi_portal_start_ms`; `startWiFiPortal()` đặt mốc thời gian; bỏ `toggleWiFiPortal()`; `checkBootButton()` chỉ gọi `startWiFiPortal()` khi giữ BOOT ≥ 3000ms; `stopWiFiPortal()` reset mốc; `loop()` tự gọi `stopWiFiPortal()` sau 120s; cập nhật text Web Portal.
+  - `AGENT_GUIDE.md`, `README.md`, `docs/huong-dan.html`, `release/GIAO KHACH/huong-dan.html`, `docs/index.html`, `tools/index.html`: đồng bộ mô tả WiFi.
+  - `tools/nap_firmware.bat`: sửa chọn menu `[4a]/[4b]` dùng `if errorlevel`, gom `:run_py` (tránh expand `%ENV%` trong `if`), cập nhật mô tả bản 2.
+  - `tools/nap_firmware.py`: cập nhật label `ban_2_smart_wifi` (BOOT 3s, WiFi tự tắt 2 phút).
+  - Đã nạp `ban_2_smart_wifi` qua `COM11` bằng `tools/esptool.exe`, hash verified, detect lại `ban_2_smart_wifi`.
+- **Trạng thái build/test:** `verify-harness.sh` PASS (ruff OK, pytest 9 passed, PlatformIO `ban_1_no_wifi` & `ban_2_smart_wifi` SUCCESS). Working tree còn nhiều thay đổi/untracked từ các phiên trước, chưa commit.
+- **Đang lỗi / Còn tồn:** Không có lỗi build/test; cần kiểm tra thực tế trên phần cứng.
+- **Bước tiếp theo:** Cấp nguồn mạch, giữ BOOT ≥ 3s xác nhận bật WiFi `COI-XE-SMART`, chờ 120s xác nhận WiFi tự tắt; sau đó xem xét commit các thay đổi nếu cần.
